@@ -1,0 +1,11 @@
+node_modules/
+.build/
+.nsh/
+dist/
+
+__pycache__/
+*.pyc
+release/
+
+styles/build/
+styles/logs/

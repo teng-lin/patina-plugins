@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "tag": "v0.1.0-alpha.1",
+  "layouts": {
+    "spotlight": {
+      "name": "Spotlight",
+      "bytes": 395820,
+      "manifest": {
+        "id": "spotlight",
+        "api": 1,
+        "geometry": "rail",
+        "sha256": "3bcc16f2ced39a9cfec5138b7d805cd733395e4e753f16187162676d6885d27f"
+      }
+    },
+    "matchday": {
+      "name": "Matchday",
+      "bytes": 395867,
+      "manifest": {
+        "id": "matchday",
+        "api": 1,
+        "geometry": "grid",
+        "sha256": "029e86e2f7164182ee4c0e04938334ca697ba06b37d37bac85bca122c021205d"
+      }
+    },
+    "timeline": {
+      "name": "Timeline",
+      "bytes": 398378,
+      "manifest": {
+        "id": "timeline",
+        "api": 1,
+        "geometry": "lanes",
+        "sha256": "7265a30a2d9a0dce56a3e704d0ba76f1c3257645d13ed8dcdf3dc55f1420a93a"
+      }
+    },
+    "desk": {
+      "name": "Matchday Desk",
+      "bytes": 403292,
+      "manifest": {
+        "id": "desk",
+        "api": 1,
+        "geometry": "cards",
+        "sha256": "5b08cb5b13a2f988cd07e3d6dda4a91775066ab7d794f37fb36546c7e741b736"
+      }
+    },
+    "centre": {
+      "name": "Sport Centre",
+      "bytes": 405357,
+      "manifest": {
+        "id": "centre",
+        "api": 1,
+        "geometry": "list",
+        "sha256": "fd1978b06b82db6c7fbe6258cc8593517bdd4c0a3d5652b31241faaa763d778e"
+      }
+    },
+    "departures": {
+      "name": "Departure Board",
+      "bytes": 10134,
+      "manifest": {
+        "id": "departures",
+        "api": 2,
+        "geometry": "list",
+        "sha256": "02d9582ebae884ce7258831abed99a6ab7e5c630bc98f13b2d968758d74d5a08"
+      }
+    },
+    "tickets": {
+      "name": "Matchday Tickets",
+      "bytes": 8446,
+      "manifest": {
+        "id": "tickets",
+        "api": 2,
+        "geometry": "cards",
+        "sha256": "3605efe8b34c0c7aaedbf1aa1a4ebce68cd53ed6181b068b7b0420366c31b0d5"
+      }
+    },
+    "mosaic": {
+      "name": "Mosaic",
+      "bytes": 11434,
+      "manifest": {
+        "id": "mosaic",
+        "geometry": "rows:0|0,2|0,1,2",
+        "api": 2,
+        "sha256": "b5ac0016d877fb882da721fba1d15d51ff98d4173b87089908ed5cbd76c14eed"
+      }
+    },
+    "compact": {
+      "name": "Compact List",
+      "bytes": 8372,
+      "manifest": {
+        "id": "patina.safe-list",
+        "api": 1,
+        "geometry": "list",
+        "sha256": "053cc876097a71940204e922d59b7e702d18fb3c84ba13d4e8b26342e8ace85b"
+      }
+    },
+    "pine": {
+      "name": "Pine List",
+      "bytes": 8370,
+      "manifest": {
+        "id": "patina.safe-list",
+        "api": 1,
+        "geometry": "list",
+        "sha256": "02f13347f0288999d7a5e876ebac8edf1bc9451bb1d1467accff5af8614c33f4"
+      }
+    },
+    "watch-planner": {
+      "name": "Watch Planner",
+      "bytes": 9089,
+      "manifest": {
+        "id": "watch-planner",
+        "api": 2,
+        "geometry": "cards",
+        "sha256": "7298cda12169629febb51b682a58c80be0503d82eb4d12e19979cc0c999b08b1"
+      }
+    },
+    "fan-dashboard": {
+      "name": "Fan Dashboard",
+      "bytes": 12485,
+      "manifest": {
+        "id": "fan-dashboard",
+        "api": 2,
+        "geometry": "list",
+        "sha256": "0c2a8d5fb483a54c194ea9907eff9ce4894d282c795f9aa7cdaa4b9cf6d7e5f9"
+      }
+    }
+  }
+}

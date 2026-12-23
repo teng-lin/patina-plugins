@@ -1,0 +1,32 @@
+{
+  "spotlight": {
+    "id": "spotlight",
+    "api": 1,
+    "geometry": "rail",
+    "sha256": "3bcc16f2ced39a9cfec5138b7d805cd733395e4e753f16187162676d6885d27f"
+  },
+  "matchday": {
+    "id": "matchday",
+    "api": 1,
+    "geometry": "grid",
+    "sha256": "029e86e2f7164182ee4c0e04938334ca697ba06b37d37bac85bca122c021205d"
+  },
+  "timeline": {
+    "id": "timeline",
+    "api": 1,
+    "geometry": "lanes",
+    "sha256": "7265a30a2d9a0dce56a3e704d0ba76f1c3257645d13ed8dcdf3dc55f1420a93a"
+  },
+  "desk": {
+    "id": "desk",
+    "api": 1,
+    "geometry": "cards",
+    "sha256": "5b08cb5b13a2f988cd07e3d6dda4a91775066ab7d794f37fb36546c7e741b736"
+  },
+  "centre": {
+    "id": "centre",
+    "api": 1,
+    "geometry": "list",
+    "sha256": "fd1978b06b82db6c7fbe6258cc8593517bdd4c0a3d5652b31241faaa763d778e"
+  }
+}
