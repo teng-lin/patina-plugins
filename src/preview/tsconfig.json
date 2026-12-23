@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "types": []
+  },
+  "include": [
+    "sdk/**/*.ts",
+    "samples/**/*.ts",
+    "contract.ts",
+    "testing/**/*.ts"
+  ],
+  "exclude": ["**/*.test.ts"]
+}

@@ -1,0 +1,58 @@
+{
+  "schema": "patina.p64.stale-trace-matrix.v1",
+  "sdk": "../sdk/types.ts",
+  "initial": {
+    "profile": "profA",
+    "grants": ["layout.write"],
+    "installed": true,
+    "epoch": 1,
+    "commits": 0
+  },
+  "traces": [
+    {
+      "id": "T1-same-epoch-duplicate-intent",
+      "proof": "Proofs.trace_t1_same_epoch_duplicate_intent",
+      "steps": [
+        { "op": "request", "intent": { "epoch": 1, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": true, "expectCommits": 1 },
+        { "op": "request", "intent": { "epoch": 1, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": false, "expectCommits": 1 }
+      ]
+    },
+    {
+      "id": "T2-revocation-aba-unconsumed-intent",
+      "proof": "Proofs.trace_t2_revocation_aba_rejects_stale_intent",
+      "steps": [
+        { "op": "revokeGrant", "grant": "layout.write", "expectEpoch": 2 },
+        { "op": "restoreGrant", "grant": "layout.write", "expectEpoch": 3 },
+        { "op": "request", "intent": { "epoch": 1, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": false, "expectCommits": 0 }
+      ]
+    },
+    {
+      "id": "T3-profile-change-late-intent",
+      "proof": "Proofs.trace_t3_profile_change_rejects_late_intent",
+      "steps": [
+        { "op": "profileChange", "profile": "profB", "expectEpoch": 2 },
+        { "op": "request", "intent": { "epoch": 1, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": false, "expectCommits": 0 }
+      ]
+    },
+    {
+      "id": "T4-profile-aba-duplicate-rejected-fresh-accepted",
+      "proof": "Proofs.trace_t4_profile_aba_duplicate_rejected_fresh_accepted",
+      "steps": [
+        { "op": "request", "intent": { "epoch": 1, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": true, "expectCommits": 1 },
+        { "op": "profileChange", "profile": "profB", "expectEpoch": 2 },
+        { "op": "profileChange", "profile": "profA", "expectEpoch": 3 },
+        { "op": "request", "intent": { "epoch": 1, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": false, "expectCommits": 1 },
+        { "op": "request", "intent": { "epoch": 3, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": true, "expectCommits": 2 }
+      ]
+    },
+    {
+      "id": "T5-reinstall-aba-stale-intent",
+      "proof": "Proofs.trace_t5_reinstall_aba_rejects_stale_intent",
+      "steps": [
+        { "op": "uninstall", "expectEpoch": 2 },
+        { "op": "reinstall", "expectEpoch": 3 },
+        { "op": "request", "intent": { "epoch": 1, "profile": "profA", "verb": "layout.write", "ref": "card-1" }, "expectAccepted": false, "expectCommits": 0 }
+      ]
+    }
+  ]
+}
