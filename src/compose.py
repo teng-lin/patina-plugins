@@ -17,7 +17,7 @@ def entry(base):
         return header + """export const views = {};
 export const channelDestinations = {news: newsDestination()};
 """
-    extra = {"cinema": "sports", "uhf": "guideNavigation, guidePreview"}[base]
+    extra = {"cinema": "sports", "uhf": "guideNavigation, guidePreview, sectionRail"}[base]
     return header + """import * as base from "./Base";
 export const views = {...base.views};
 export const channelDestinations = {news: newsDestination(base.extensionTheme)};

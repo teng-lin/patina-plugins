@@ -1,4 +1,4 @@
-import { PanResponder, platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type WheelEvent, windowSize } from "nsh";
+import { PanResponder, platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type GestureResponderEvent, type PressEvent, type WheelEvent, windowSize } from "nsh";
 import { createGuideInput, createTheme, recycledKeys, TimelineRow, TimelineRuler } from "patina-sdk";
 import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
@@ -235,7 +235,9 @@ function aroundPicture(slot: () => Slot, playing: () => boolean, color: string, 
 
 function pictureButton(read: LiveGuide, slot: () => Slot) {
   const playing = computed(() => read().preview.playing);
+  const focused = computed(() => read().preview.focused);
   return <View testID="uhf-picture" style={{position:"absolute",left:slot().x,top:slot().y,width:slot().width,height:slot().height,
+    borderWidth:focused()?3:0,borderColor:gText,
     alignItems:"center",justifyContent:"center",backgroundColor:playing()?"transparent":"#1D1D26"}}>
     {() => playing() ? null : gLine("Nothing playing",15)}
     {offerHit("uhf-picture-open",() => read().preview.open,() => "Back to the player",0,
@@ -1772,7 +1774,7 @@ function homeFacts(f: Guide) {
   const nav = f.navigation ?? [];
   const cardWidth = wide ? Math.min(270, Math.max(146, width * 0.14)) : 142;
   const short = height < 610;
-  const heroHeight = short ? 148 : wide ? Math.max(240, height * 0.57) : f.preview.playing ? 216 : Math.max(216, Math.min(540, height * 0.41));
+  const heroHeight = short ? 148 : wide ? Math.max(240, height * 0.57) : Math.max(216, Math.min(540, height * 0.41));
   const listing = gListing(current);
   const title =
     current?.state === "unavailable"
@@ -1792,8 +1794,31 @@ function homeFacts(f: Guide) {
   const listID = f.favorites?.run ? "uhf-home-favorites" : "uhf-home-all";
   const addRef = gReveal(!!f.addPlaylist?.focused);
   const listRef = gReveal(!!f.listFocus);
-  return {f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef};
+  // Every entry fits when 44 pt rows can. A longer menu scrolls.
+  const entries = 1 + nav.length + (list ? 1 : 0) + (f.addPlaylist ? 1 : 0);
+  const head = height < 860 ? 6 : 16;
+  const room = height - 36 - 24 - 30 - 2 * head;
+  const gap = room / entries >= 49 ? 5 : 2;
+  const row = Math.max(44, Math.min(width * 0.034, room / entries - gap));
+  const menu = {head, gap, row, text: Math.max(16, Math.min(width * 0.0137, row * 0.42))};
+  return {menu,f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef};
 }
+
+// Android still presses a row when the finger that went down on it panned
+// within it. A touch that moved is no choice, until the next touch. A key's or
+// a screen reader's press has no clicks and stays one.
+const panned = { x: 0, y: 0, moved: false };
+const panWatch = {
+  onTouchStartCapture: (e: GestureResponderEvent) => {
+    if (e.touches.length === 1) Object.assign(panned, { x: e.pageX, y: e.pageY, moved: false });
+  },
+  onTouchMoveCapture: (e: GestureResponderEvent) => {
+    if (Math.hypot(e.pageX - panned.x, e.pageY - panned.y) > 10) panned.moved = true;
+  },
+};
+const unlessPanned = (run?: Command) => run && ((e: PressEvent) => {
+  if (!panned.moved || !e.clickCount) run();
+});
 
 const shelfGap = 16;
 // Keep the page, shelf and route mounted. Cards still retire with each offer.
@@ -1812,16 +1837,13 @@ function mountedHome(read: LiveGuide) {
   });
   const glide = native ? createGlide(read, "x", () => cardWidth + 6 + shelfGap) : undefined;
   const wheel = shelfWheel(read);
-  // While something plays, its corner stays clear above the page.
-  const slot = readSlot(read);
-  const playing = computed(() => read().preview.playing);
-  const framed = computed(() => playing() && slot().corner);
-  const navWidth = () => Math.max(220, Math.min(340, windowSize().width * 0.22), framed() ? slot().x + slot().width - 18 : 0);
-  const beside = untracked(() => besidePicture(slot()));
+  // Home has no picture: the page covers the player, so the menu has the whole
+  // height. The one video surface stays where it is, playing behind the page.
+  const navWidth = () => Math.max(220, Math.min(340, windowSize().width * 0.22));
   const shelfHeight = cardWidth * 0.48 + 80;
   // Only the drawing side differs: a finger drags the cards, a wheel steps them.
   const shelfFrame = (cards: any) => glide ? (
-    <View testID="uhf-shelf" {...glide.pan} panActivation={{ activeOffsetX: 10, failOffsetY: 10 }}
+    <View testID="uhf-shelf" {...glide.pan} {...panWatch} panActivation={{ activeOffsetX: 10, failOffsetY: 10 }}
       onLayout={(e) => glide.measure(e.bounds.size.width)} style={{ height: shelfHeight, overflow: "hidden" }}>
       <View style={{ flexDirection: "row", gap: shelfGap, left: -glide.along() }}>{cards}</View>
       {glideStopper(glide)}
@@ -1842,28 +1864,27 @@ function mountedHome(read: LiveGuide) {
         marginLeft: first.columnsWidth,
       }}
     >
-      {aroundPicture(slot, playing, "#060508", "#040305C8")}
-{part(({current})=><>
-      {playing() ? null : mPhoto(current?.channel ? gHash(current.channel) % 7 : 0, [
+      <View style={{...mFill,pointerEvents:"none",backgroundColor:"#060508"}} />
+{part(({current})=>
+      mPhoto(current?.channel ? gHash(current.channel) % 7 : 0, [
         "linear-gradient(to bottom, #15090122 0%, #18080255 38%, #060508ED 77%, #060508 100%)",
         "linear-gradient(to right, #130909B0 0%, #29140B66 48%, #13050900 100%)",
-      ])}
-</>)}
-      {() => framed() && !beside ? <View style={{height:slotBottom(slot())-10,flexShrink:0}} /> : null}
+      ])
+)}
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
+{part(({f,height,wide,nav,openGuide,list,listID,addRef,listRef,menu})=><>
           {wide && nav.length ? (
             <Scroll scrollbar={false}
-              style={{ width: navWidth(), flexShrink: 0, marginLeft: 18, marginTop: framed() ? slotBottom(slot()) : 18, marginBottom: 18 }}>
+              style={{ width: navWidth(), flexShrink: 0, marginLeft: 18, marginVertical: 18 }}>
             <View
               style={{
-                minHeight: height - 36 - (framed() ? slotBottom(slot()) - 18 : 0),
+                minHeight: height - 36,
                 backgroundColor: "#1F191ACC",
                 borderColor: "#FFFFFF22",
                 borderWidth: 1,
                 borderRadius: 26,
                 padding: 12,
-                gap: 5,
+                gap: menu.gap,
               }}
             >
               <View
@@ -1871,8 +1892,8 @@ function mountedHome(read: LiveGuide) {
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  padding: framed() ? 8 : 18,
-                  marginBottom: framed() ? 0 : 14,
+                  paddingHorizontal: 18,
+                  paddingVertical: menu.head,
                 }}
               >
                 <Text style={{ fontSize: 24, fontWeight: "900", color: gText }}>
@@ -1888,7 +1909,7 @@ function mountedHome(read: LiveGuide) {
                 onPress={f.home}
                 hoverStyle={{ opacity: 0.84 }}
                 style={{
-                  height: width * 0.034,
+                  height: menu.row,
                   minHeight: 44,
                   borderRadius: 34,
                   paddingHorizontal: 18,
@@ -1901,7 +1922,7 @@ function mountedHome(read: LiveGuide) {
                 {gLine("⌂", 23, gText)}
                 {gLine(
                   "Home",
-                  Math.max(16, width * 0.014),
+                  menu.text,
                   gText,
                 )}
               </View>
@@ -1924,7 +1945,7 @@ function mountedHome(read: LiveGuide) {
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 12,
-                      height: width * 0.034,
+                      height: menu.row,
                       minHeight: 44,
                       borderRadius: 34,
                       paddingHorizontal: 18,
@@ -1938,12 +1959,12 @@ function mountedHome(read: LiveGuide) {
                       testID={active ? "uhf-nav-focus" : undefined}
                       style={{ flex: 1, minWidth: 0 }}
                     >
-                      {gLine(item.label, Math.max(16, width * 0.0137), color)}
+                      {gLine(item.label, menu.text, color)}
                     </View>
                   </View>
                 );
                 return n === 0 ? (
-                  <View style={{ gap: 5 }}>
+                  <View style={{ gap: menu.gap }}>
                     {button}
                     {list ? (
                       <View
@@ -1960,7 +1981,7 @@ function mountedHome(read: LiveGuide) {
                           alignItems: "center",
                           gap: 12,
                           minHeight: 44,
-                          height: width * 0.034,
+                          height: menu.row,
                           paddingHorizontal: 18,
                           borderRadius: 28,
                           backgroundColor: f.listFocus ? gText : "transparent",
@@ -1973,7 +1994,7 @@ function mountedHome(read: LiveGuide) {
                         )}
                         {gLine(
                           list.label,
-                          Math.max(16, width * 0.0137),
+                          menu.text,
                           f.listFocus ? gInk : gText,
                         )}
                       </View>
@@ -1998,7 +2019,7 @@ function mountedHome(read: LiveGuide) {
                     alignItems: "center",
                     gap: 12,
                     minHeight: 44,
-                    height: width * 0.034,
+                    height: menu.row,
                     paddingHorizontal: 18,
                     borderRadius: 28,
                     backgroundColor: f.addPlaylist.focused
@@ -2009,7 +2030,7 @@ function mountedHome(read: LiveGuide) {
                   {gLine("＋", 20, f.addPlaylist.focused ? gInk : gText)}
                   {gLine(
                     f.addPlaylist.label,
-                    Math.max(16, width * 0.0137),
+                    menu.text,
                     f.addPlaylist.focused ? gInk : gText,
                   )}
                 </View>
@@ -2208,9 +2229,9 @@ function mountedHome(read: LiveGuide) {
                       gJoin([row.channel, item.title, item.timeSpan]) ||
                       "Unavailable"
                     }
-                    onPress={row.select}
+                    onPress={unlessPanned(row.select)}
                     onContextMenu={row.menu}
-                    onLongPress={row.menu}
+                    onLongPress={unlessPanned(row.menu)}
                     hoverStyle={{ borderColor: "#FFFFFFBB" }}
                     ref={focus.ref}
                     onLayout={focus.onLayout}
@@ -2281,7 +2302,6 @@ function mountedHome(read: LiveGuide) {
         </Scroll>
       ) : null}
 </>)}
-      {() => framed() ? pictureButton(read, slot) : null}
     </View>
   );
 }
@@ -2306,7 +2326,7 @@ function rowTarget(row: GuideItem | undefined, height: number) {
     row.playing ? "Playing" : listing.live ? "Live" : "", next && "Next " + next], ", ");
   return <View accessible role={row.select ? "button" : undefined}
     accessibilityLabel={label || "Unavailable"} accessibilityState={{disabled:!row.select}}
-    onPress={row.select} onContextMenu={row.menu} onLongPress={row.menu}
+    onPress={unlessPanned(row.select)} onContextMenu={row.menu} onLongPress={unlessPanned(row.menu)}
     hoverStyle={row.select ? {backgroundColor:"#FFFFFF16"} : undefined}
     style={{position:"absolute",left:0,right:0,top:0,height}}/>;
 }
@@ -2452,7 +2472,7 @@ export function mountedGuide(live: LiveGuide) {
     const f = read();
     const { width, height } = windowSize();
     return !f.timeline && !f.covered && f.switchPage && f.rows.length
-      ? ["home",f.columnsWidth,width,height,f.preview.playing].join("/") : "";
+      ? ["home",f.columnsWidth,width,height].join("/") : "";
   });
   let guide: ViewRef | undefined;
   const tvPage = computed(() => {
@@ -2477,13 +2497,13 @@ export function mountedGuide(live: LiveGuide) {
 // Visuals stay mounted. Each offer still gets its own hit node, so a pointer
 // that went down on a retired offer has nothing left to activate.
 function offerHit(id: string, run: () => Command | undefined, name: () => string,
-                  radius: number, state?: () => { disabled: boolean; selected: boolean }) {
+                  radius: number, state?: () => { disabled: boolean; selected: boolean }, role: "button" | "tab" = "button") {
   return <Each of={[run()]} key={(command) => command}>
     {(item) => {
       const offered = item();
       let live = true;
       cleanup(() => { live = false; });
-      return <View testID={id} accessible role="button" accessibilityLabel={name()}
+      return <View testID={id} accessible role={role} accessibilityLabel={name()}
         accessibilityState={state?.()}
         onPress={offered ? () => { if (live && run() === offered) offered(); } : undefined}
         style={{position:"absolute",left:0,right:0,top:0,bottom:0,borderRadius:radius}}/>;
@@ -2549,38 +2569,77 @@ function liveControl(keys: () => boolean, id: string, control: () => Control | u
     label: () => control()?.label || (run() ? fallback : "") });
 }
 
-function liveNavItem(read: LiveGuide, n: number, keys: () => boolean) {
-  const item = () => read().navigation?.[n];
+// The slim rail: Home's menu without its labels, on Live TV and in Sports. It
+// takes the place of Patina's panel, so it lists every section of that panel.
+type RailItem = Readonly<{ label: string; icon: any; selected: boolean; focused: boolean }>;
+function railButton(item: () => RailItem | undefined, keys: () => boolean, hit: any) {
   const selected = computed(() => !!item()?.selected);
+  const focused = computed(() => !!item()?.focused);
   const icon = computed(() => item()?.icon);
-  const label = computed(() => item()?.label || "");
-  const run = () => selected() ? read().now.run : item()?.run;
-  return <View hoverStyle={{ backgroundColor: !keys() ? "#FFFFFF44" : selected() ? "#F03255" : "#FFFFFF10" }}
-    style={{
-      height: 46,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 25,
-      backgroundColor: selected() ? "#F03255" : "#FFFFFF10",
-    }}>
+  let node: ViewRef | null = null;
+  let laidOut = false;
+  const reveal = () => {
+    if (focused() && laidOut) node?.reveal({horizontal:"nearest",vertical:"nearest",animated:false});
+  };
+  effect(reveal);
+  const rest = () => focused() ? gText : selected() ? "#F03255" : "#FFFFFF10";
+  return <View ref={v=>{node=v;if(!v)laidOut=false}} onLayout={()=>{laidOut=true;reveal()}}
+    testID={focused() ? "uhf-rail-focus" : undefined}
+    hoverStyle={{ backgroundColor: keys() || focused() ? rest() : "#FFFFFF44" }}
+    style={{ height: 46, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 25, backgroundColor: rest() }}>
     {() => { const src = icon(); return src
-      ? <Image src={src} style={{ width: 19, height: 19, tintColor: gText }}/> : null; }}
-    {offerHit("uhf-schedule-nav-" + n, run, label, 25)}
+      ? <Image src={src} style={{ width: 19, height: 19, tintColor: focused() ? gInk : gText }}/> : null; }}
+    {hit}
   </View>;
+}
+
+function railFrame(count: number, bottom: (n: number) => boolean, draw: (n: number) => any, gap: number) {
+  const all = Array.from({ length: count }, (_, n) => n);
+  return <Scroll testID="uhf-rail" scrollbar={false} style={{ width: 76, flexShrink: 0, backgroundColor: "#09090D" }}
+    contentStyle={{ paddingHorizontal: 12, paddingVertical: gap, gap, minHeight: "100%" }}>
+    {all.filter((n) => !bottom(n)).map(draw)}
+    <View style={{ flex: 1 }} />
+    {all.filter(bottom).map(draw)}
+  </Scroll>;
+}
+
+// Patina 0.3 offers these. An older host ignores the export and sends no
+// `bottom`, and then opens its own panel as before.
+type SectionRail = Readonly<{
+  width: number;
+  items: readonly (RailItem & Readonly<{ bottom: boolean; run: Command }>)[];
+}>;
+type Section = NonNullable<Guide["navigation"]>[number] & Readonly<{ bottom?: boolean }>;
+export function sectionRail({ items }: SectionRail) {
+  return railFrame(items.length, (n) => items[n].bottom, (n) => {
+    const item = items[n];
+    return railButton(() => item, () => item.focused, <View testID={"uhf-rail-" + n} accessible role="tab"
+      accessibilityLabel={item.label} accessibilityState={{ selected: item.selected }} onPress={item.run}
+      style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, borderRadius: 25 }} />);
+  }, 6);
+}
+
+function liveNavItem(read: LiveGuide, n: number, keys: () => boolean) {
+  const item = () => {
+    const f = read(), entry = f.navigation?.[n];
+    return entry && { ...entry, focused: f.destinationFocus === n + 1 };
+  };
+  const selected = computed(() => !!item()?.selected);
+  const run = () => selected() ? read().now.run : item()?.run;
+  return railButton(item, keys, offerHit("uhf-schedule-nav-" + n, run, () => item()?.label || "", 25,
+    () => ({ disabled: !run(), selected: selected() }), "tab"));
 }
 
 function scheduleNav(read: LiveGuide, wide: boolean) {
   const count = computed(() => read().navigation?.length || 0);
+  const last = computed(() => (read().navigation ?? []).map((item: Section) => item.bottom ? 1 : 0).join(""));
   const keys = computed(() => read().keys);
-  return wide ? () => {
-    const length = count();
-    return length ? <Scroll
-      style={{ width: 76, flexShrink: 0, backgroundColor: "#09090DE6" }}
-      contentStyle={{ padding: 12, gap: 12 }}
-    >
-      {Array.from({ length }, (_, n) => liveNavItem(read, n, keys))}
-    </Scroll> : null;
-  } : null;
+  // A narrow page has no room to spare, but the focus is never out of sight.
+  const shown = computed(() => count() > 0 && (wide || !!read().destinationFocus));
+  return () => {
+    const bottom = last();
+    return shown() ? railFrame(count(), (n) => bottom[n] === "1", (n) => liveNavItem(read, n, keys), 6) : null;
+  };
 }
 
 function scheduleTools(read: LiveGuide, wide: boolean) {
@@ -2786,11 +2845,12 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
     !f.rows.length
   ) {
     return (
+      <View testID="uhf-guide" style={{ flex: 1, flexDirection: "row", backgroundColor: "#121115" }}>
+      {scheduleNav(read, wide)}
       <View
-        testID="uhf-guide"
         style={{
           flex: 1,
-          backgroundColor: "#121115",
+          minWidth: 0,
           justifyContent: "center",
           alignItems: "center",
           padding: 20,
@@ -2828,6 +2888,7 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
             {gStep("uhf-guide-groups", "Channel groups", f.groups.run)}
           </View>
         </View>
+      </View>
       </View>
     );
   }
@@ -2869,7 +2930,7 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
         <View style={{flex:1,minWidth:0,paddingHorizontal:wide?22:10,gap:8}}>
           {f.rows.length ? gHeading(read, wide, theme, drift, (size) => track.set(size)) : null}
           {glide && f.rows.length ? (
-            <View testID="uhf-rows" {...glide.pan} panActivation={{}} onLayout={(e) => glide.measure(e.bounds.size.height)}
+            <View testID="uhf-rows" {...glide.pan} {...panWatch} panActivation={{}} onLayout={(e) => glide.measure(e.bounds.size.height)}
               style={{flex:1,minHeight:0,overflow:"hidden"}}>
               <View style={{gap:rowGap,flexShrink:0,top:-glide.along()}}>{bands}</View>
               {glideStopper(glide)}
