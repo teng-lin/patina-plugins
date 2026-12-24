@@ -157,11 +157,20 @@ function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean)
 export const guideReturn = "direct";
 export const guideLayout = "backdrop";
 
-function gShelf(f:Guide,wide:boolean) {
+function gShelf(first: Guide, wide: boolean, read?: GuideRead) {
   const h=wide?110:94;
-  return <Scroll horizontal style={{height:h+6,flexShrink:0}} contentStyle={{flexDirection:"row",gap:10}}>
-    {f.rows.map((row,i)=>{
-      const reveal=gReveal(row.focused);
+  // Keep the native drag owner across the keys-to-touch repaint. Only the
+  // cards retire with their offers. A touch repaint must not reveal over a drag.
+  let shelf: ScrollRef | null = null;
+  const touch = platform.idiom === "phone" || platform.idiom === "pad";
+  const follow = (f: Guide) => !touch || f.keys || f === first;
+  if (read) effect(() => {
+    if (follow(read())) shelf?.scrollTo({x:0,animated:false});
+  });
+  const cards = () => {
+    const f = read ? read() : first;
+    return f.rows.map((row,i)=>{
+      const reveal=gReveal(row.focused && follow(f));
       const w=wide?202:152;
       const listing=gListing(row);
       return <View ref={reveal.ref} onLayout={reveal.onLayout} testID={"cinema-channel-"+i}
@@ -173,7 +182,11 @@ function gShelf(f:Guide,wide:boolean) {
           {gLine(listing.title,14,"#F0F5FD")}
         </View>
       </View>;
-    })}
+    });
+  };
+  return <Scroll ref={node=>{shelf=node}} horizontal style={{height:h+6,flexShrink:0}}
+    contentStyle={{flexDirection:"row",gap:10}}>
+    {cards}
   </Scroll>
 }
 
@@ -570,7 +583,8 @@ function mountedHome(read: GuideRead, wide: boolean) {
         </View>
       </View>
       {shelfHeight>0 ? <View style={{height:shelfHeight,flexShrink:0,gap:8,paddingTop:6}}>
-        {part(f=>[gLine(gJoin([f.groups.label,f.time]),17,gText),gShelf(f,wide)])}
+        {part(f=>gLine(gJoin([f.groups.label,f.time]),17,gText))}
+        {gShelf(first,wide,read)}
       </View> : null}
       {part(f=>gTools(f,wide))}
       {part(f=>(
