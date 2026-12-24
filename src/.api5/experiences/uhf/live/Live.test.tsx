@@ -76,7 +76,7 @@ for (const scene of ["guide", "home"]) {
   test(`phone: a press that ends a pan on ${scene} is ignored until the next touch`, async () => {
     const app = await start(phone);
     if (scene === "home") await app.press("id:set-home");
-    const row = scene === "home" ? "id:uhf-guide-4" : "role:button[/^Juniper 19/]";
+    const row = scene === "home" ? "id:uhf-guide-8" : "role:button[/^Juniper 19/]";
     const chosen = () => journal(app).filter((entry) => /^(select|menu)/.test(entry)).join();
     await app.touch([{ id: 1, actions: [{ type: "down", target: row, position: { x: 100, y: 20 } },
       { type: "move", position: { x: 85, y: 20 } }, { type: "up" }] }]);
@@ -220,8 +220,19 @@ test("Sports gets the same rail", async () => {
   expect(journal(app).at(-1)).toBe("hub Live TV");
 });
 
-const shownRows = (app: App) => Array.from({ length: 9 }, (_, n) => "id:uhf-guide-" + n)
+const shownRows = (app: App) => Array.from({ length: 32 }, (_, n) => "id:uhf-guide-" + n)
   .filter((id) => app.count(id)).map((id) => app.layout(id)!);
+
+for (const [width, height, platform] of [[1517, 1678, "linux"], [1280, 720, "linux"], [1928, 1325, "linux"], [834, 1194, "ios"]] as const) {
+  test(`${width}x${height}: channels reach the bottom of the page`, async () => {
+    const app = await start({ width, height, platform });
+    const filled = () => {
+      const page = app.layout("id:uhf-rows")!, boxes = shownRows(app);
+      return Math.max(...boxes.map((b) => b.y + b.height)) >= page.y + page.height - 14;
+    };
+    expect(filled()).toBe(true);
+  });
+}
 
 // 1542x1060 is a 1928x1325 window on a display scaled to 125%.
 for (const [width, height] of [[1280, 720], [1464, 900], [1542, 1060], [1928, 1325]]) {

@@ -1851,6 +1851,8 @@ export const guideLayout = "backdrop";
 export const guidePreview = "corner";
 export const guideNavigation = "shelf";
 export const guideReturn = "direct";
+// Channels down to the bottom of the window, however tall it is.
+export const guideRows = "fill";
 // Keep the same navigation mounted for pointer and directional input.
 function compactTab(id:string,label:string,icon:string | ReturnType<typeof Image>,
                     run:Command | undefined,focused:boolean,selected=false) {
@@ -2795,12 +2797,12 @@ function scheduleTools(read: LiveGuide, wide: boolean) {
 
 const byTouch = () => platform.idiom === "phone" || platform.idiom === "pad";
 
-// Patina sends nine rows around the focus and moves that window, or the time,
+// Patina sends a window of rows around the focus and moves that window, or the time,
 // one command at a time. Under a finger both follow the drag point by point:
 // `along` scrolls the rows, `drift` slides the timeline. When the window moves,
 // the offset moves with the same channels, found by key and never by position.
 // A drag only looks. Each frame gives at most one command, always its own.
-const middle = 4;
+const middle = (f: Guide) => Math.floor(f.rows.length / 2);
 function createGlide(read: LiveGuide, axis: "x" | "y", pitch: () => number, halfHour?: () => number) {
   const along = signal(0);
   const drift = signal(0);
@@ -2823,8 +2825,8 @@ function createGlide(read: LiveGuide, axis: "x" | "y", pitch: () => number, half
   function bound(f: Guide, want: number) {
     const most = Math.max(0, f.rows.length * pitch() - view);
     const at = focusAt(f);
-    const low = at < middle || !f.rowUp ? 0 : -view;
-    const high = f.rows.length - 1 - at < middle || !f.rowDown ? most : most + view;
+    const low = at < middle(f) || !f.rowUp ? 0 : -view;
+    const high = f.rows.length - 1 - at < middle(f) || !f.rowDown ? most : most + view;
     return Math.max(low, Math.min(high, want));
   }
   function reveal(f: Guide) {

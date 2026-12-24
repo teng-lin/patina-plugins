@@ -1,4 +1,4 @@
-// A synthetic host with a long lineup. It windows nine rows around the focus
+// A synthetic host with a long lineup. It windows its rows around the focus
 // and steps time as Patina does, and draws a stand-in for the video plane under
 // the design. Generated names only. Nothing here tunes.
 import { computed, mount, signal, Text, View, type GestureResponderEvent, windowSize } from "nsh";
@@ -7,6 +7,9 @@ import * as Plugin from "./Plugin";
 
 const TOTAL = 60;
 const PAGE = 9;
+// Patina's rule for a guide that asks to be filled.
+const pageRows = () => (Plugin as { guideRows?: string }).guideRows === "fill"
+  ? Math.max(PAGE, Math.min(32, Math.ceil(windowSize().height / 56))) : PAGE;
 const NAMES = ["Amber", "Birch", "Cobalt", "Dune", "Ember", "Fjord", "Grove", "Haven", "Islet", "Juniper"];
 const SHOWS = ["Harbor Report", "Night Match", "Garden Hour", "The Crossing", "Late Bulletin", "Quiet Rivers"];
 // Every section Patina's panel can hold, in its order.
@@ -66,8 +69,9 @@ const read = computed((): Guide => {
     run();
   };
   const move = (steps: number) => focus.set(Math.max(0, Math.min(TOTAL - 1, at + steps)));
-  const first = Math.min(Math.max(0, at - Math.floor(PAGE / 2)), TOTAL - PAGE);
-  const rows = Array.from({ length: PAGE }, (_, i) => {
+  const size = pageRows();
+  const first = Math.min(Math.max(0, at - Math.floor(size / 2)), TOTAL - size);
+  const rows = Array.from({ length: size }, (_, i) => {
     const id = first + i;
     const on = airing(id, now), next = airing(id, on.end);
     const span = (p: typeof on) => clock(p.start) + "–" + clock(p.end);

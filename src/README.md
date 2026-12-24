@@ -4,7 +4,7 @@ These eight API 5 examples run in the screen SDK playground with generated chann
 
 | Example | What to try | Headless cases |
 | --- | --- | ---: |
-| [UHF](.api5/experiences/uhf/Plugin.tsx) | Shelf navigation, a timeline guide moved by wheel, keys or touch, a corner preview, library and recordings | 55 |
+| [UHF](.api5/experiences/uhf/Plugin.tsx) | Shelf navigation, a timeline guide moved by wheel, keys or touch, a corner preview, library and recordings | 59 |
 | [Cinema](.api5/experiences/cinema/Plugin.tsx) | Full-width timeline guide, library, recordings and an optional Sports cards renderer requiring separate host configuration | 50 |
 | [Pressroom](.api5/guides/pressroom/Plugin.tsx) | Channel logos and a timeline for the selected group. Choose a news group in the host. | 16 |
 | [Harbor](.api5/guides/harbor/Plugin.tsx) | Station preview, duplicate names and long press | 8 |
