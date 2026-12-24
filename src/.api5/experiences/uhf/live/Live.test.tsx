@@ -231,6 +231,8 @@ for (const [width, height, platform] of [[1517, 1678, "linux"], [1280, 720, "lin
       return Math.max(...boxes.map((b) => b.y + b.height)) >= page.y + page.height - 14;
     };
     expect(filled()).toBe(true);
+    await app.press("id:set-home");
+    expect(app.count("id:uhf-home-dot")).toBe(9);
   });
 }
 

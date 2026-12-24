@@ -2303,8 +2303,9 @@ function mountedHome(read: LiveGuide) {
                 padding: 7,
               }}
             >
-              {f.rows.map((row) => (
+              {nearby(f.rows).map((row) => (
                 <View
+                  testID="uhf-home-dot"
                   style={{
                     width: 7,
                     height: 7,
@@ -2803,6 +2804,12 @@ const byTouch = () => platform.idiom === "phone" || platform.idiom === "pad";
 // the offset moves with the same channels, found by key and never by position.
 // A drag only looks. Each frame gives at most one command, always its own.
 const middle = (f: Guide) => Math.floor(f.rows.length / 2);
+// Home's dots: at most nine, however many rows the window's height brings.
+const nearby = (rows: Guide["rows"]) => {
+  const at = Math.max(0, rows.findIndex((row) => row.focused));
+  const first = Math.max(0, Math.min(at - 4, rows.length - 9));
+  return rows.slice(first, first + 9);
+};
 function createGlide(read: LiveGuide, axis: "x" | "y", pitch: () => number, halfHour?: () => number) {
   const along = signal(0);
   const drift = signal(0);
