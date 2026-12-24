@@ -1,6 +1,5 @@
-import type { WheelEvent } from "nsh";
-import { cleanup, platform, computed, effect, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type ImageAsset, windowSize } from "nsh";
-import { recycledKeys } from "patina-sdk";
+import { platform, computed, effect, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type ImageAsset, windowSize } from "nsh";
+import { createGuideInput, recycledKeys } from "patina-sdk";
 import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
 
@@ -178,72 +177,6 @@ function gShelf(f:Guide,wide:boolean) {
   </Scroll>
 }
 
-// Create once on the owner of the bands. A snapshot-only host gets one per render.
-function gWheelRows(read: () => Guide) {
-  let active = true, carry = 0, last = 0, axis = "", units = "";
-  let context = -1, width = 0, group = "";
-  function reset() {
-    carry = 0;
-    axis = units = "";
-  }
-  function sync(f: Guide) {
-    if (f.covered || !f.rows.length || f.emptyMessage) {
-      context = -1;
-      reset();
-      return false;
-    }
-    // Projection stamps and focus can change on every step. Never retain a command.
-    // The focused channel can change source within the same lineup.
-    const current = (f.keys ? 1 : 0) | (f.timeline ? 2 : 0) | (f.compact ? 4 : 0)
-      | (f.columnsOpen ? 8 : 0) | (f.listFocus ? 16 : 0);
-    if (context !== current || width !== f.columnsWidth || group !== f.groups.label) reset();
-    context = current;
-    width = f.columnsWidth;
-    group = f.groups.label;
-    if (carry) {
-      const row = carry > 0 ? f.rowDown : f.rowUp;
-      const page = carry > 0 ? f.rowsDown : f.rowsUp;
-      const time = carry > 0 ? f.later : f.earlier;
-      if (axis === "time" ? !time : axis === "row" ? !row : row || !page) reset();
-    }
-    return true;
-  }
-  effect(() => { sync(read()); });
-  cleanup(() => { active = false; reset(); });
-  return (e: WheelEvent) => {
-    if (!active) return;
-    const f = read();
-    if (!sync(f)) return;
-    const {x, y} = e.delta;
-    if (e.modifiers.control || e.modifiers.platform || !Number.isFinite(x) ||
-        !Number.isFinite(y)) return reset();
-    const horizontal = e.modifiers.shift || Math.abs(x) > Math.abs(y);
-    const distance = horizontal && x ? x : y;
-    if (!distance) return;
-    const forward = distance > 0;
-    const row = forward ? f.rowDown : f.rowUp;
-    const next = horizontal ? (forward ? f.later : f.earlier)
-      : row ?? (forward ? f.rowsDown : f.rowsUp);
-    if (!next) return reset();
-    const kind = horizontal ? "time" : row ? "row" : "page";
-    const now = Date.now();
-    if (now < last || now - last > 220 || kind !== axis || units !== e.deltaMode ||
-        carry * distance < 0) reset();
-    last = now;
-    axis = kind;
-    units = e.deltaMode;
-    const unit = e.deltaMode === "lines" ? 1 : horizontal ? 50 : 28;
-    const total = carry + distance;
-    const steps = Math.trunc(total / unit);
-    carry = total % unit;
-    if (!steps) return;
-    // Private host extension. No repeated invocation or deferred whole steps.
-    const move = (f as Guide & {wheelRows?: (steps: number) => void}).wheelRows;
-    if (kind === "row" && typeof move === "function") move(Math.max(-9, Math.min(9, steps)));
-    else next();
-  };
-}
-
 function gTools(f: Guide, wide: boolean) {
   const current = f.rows.find(row=>row.focused);
   const {preview} = f;
@@ -297,9 +230,13 @@ function mountedBand(item: () => Place, wide: boolean, cursor: () => string, log
   const h = wide ? 66 : 76;
   const sub = () => focused() ? "#204842" : gMuted;
   let node: ViewRef | null = null;
+  const keys = computed(() => item().keys);
+  const touch = platform.idiom === "phone" || platform.idiom === "pad";
   const reveal = () => {
+    // Preserve native scroll until keyboard focus resumes, even on the same row.
+    if (!focused() || (touch && !keys())) return;
     // Match a fresh guide by clamping to the origin until the focused band reaches the bottom.
-    if (focused()) node?.reveal({horizontal:"nearest",vertical:"end",animated:false});
+    node?.reveal({horizontal:"nearest",vertical:"end",animated:false});
   };
   // Horizontal navigation changes the guide cursor without changing the focused channel.
   effect(() => { if (focused()) cursor(); reveal(); });
@@ -307,21 +244,25 @@ function mountedBand(item: () => Place, wide: boolean, cursor: () => string, log
     const item = offer.row;
     const title = ((item as {favorite?:boolean}).favorite ? "★ " : "") + item.channel;
     const program = gListing(item);
-    return <View accessible role={item.select ? "button" : undefined}
-      accessibilityLabel={gJoin([title,program.title,program.timeSpan,item.playing?"Playing":""])}
-      onPress={item.select} onLongPress={item.menu} onContextMenu={item.menu}
+    // Each hit is immutable for its offer. Bind values once when the key mounts.
+    const {select, menu} = item;
+    const role = select ? "button" : undefined;
+    const name = gJoin([title,program.title,program.timeSpan,item.playing?"Playing":""]);
+    return <View accessible role={role} accessibilityLabel={name}
+      onPress={select} onLongPress={menu} onContextMenu={menu}
       style={{position:"absolute",left:0,right:0,top:0,bottom:0}}/>;
   };
   const menu = (offer: Place) => {
     const item = offer.row;
     if (!item.menu) return null;
     const title = ((item as {favorite?:boolean}).favorite ? "★ " : "") + item.channel;
-    return <View testID={"cinema-guide-"+offer.index+"-menu"} accessible role="button"
+    const id = "cinema-guide-"+offer.index+"-menu";
+    const run = item.menu;
+    return <View testID={id} accessible role="button"
       accessibilityLabel={"Options for "+title} accessibilityState={{disabled:false,selected:false}}
-      onPress={item.menu} style={{position:"absolute",left:0,right:0,top:0,bottom:0,borderRadius:22}}/>;
+      onPress={run} style={{position:"absolute",left:0,right:0,top:0,bottom:0,borderRadius:22}}/>;
   };
   const hasMenu = computed(() => !!row()?.menu);
-  const keys = computed(() => item().keys);
   return <View testID="guide-row" ref={(v)=>{node=v}} onLayout={reveal}
     style={{flexDirection:"row",gap:5,height:h,flexShrink:0,alignItems:"stretch"}}>
     <View testID={"cinema-guide-"+item().index} hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}}
@@ -384,10 +325,12 @@ function chromeList(stamps: () => readonly GuideStamp[], project: (frame: Guide)
     const background = computed(()=>slot().background);
     const hit = (p: Pill & {key:number}) => {
       const reveal = gReveal(p.focused);
-      return <View testID={p.id} accessible role="button" accessibilityLabel={p.name}
-        accessibilityState={{disabled:!p.run,selected:p.selected}}
-        ref={reveal.ref} onLayout={reveal.onLayout}
-        onPress={p.run ? ()=>{ if (p.route || stamps()[0]?.key === p.key) p.run?.(); } : undefined}
+      const {id, name, run, selected, route, key} = p;
+      const state = {disabled:!run, selected};
+      const press = run ? ()=>{ if (route || stamps()[0]?.key === key) run(); } : undefined;
+      const onLayout = reveal.onLayout;
+      return <View testID={id} accessible role="button" accessibilityLabel={name}
+        accessibilityState={state} ref={reveal.ref} onLayout={onLayout} onPress={press}
         style={{position:"absolute",left:0,right:0,top:0,bottom:0,borderRadius:22}}/>;
     };
     return <View hoverStyle={{opacity:keys()?1:0.82}} activeStyle={{opacity:0.65}}
@@ -452,7 +395,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
   });
   const clock = computed(() => read().time || "Programme");
   const empty = computed(() => read().emptyMessage);
-  const wheel = gWheelRows(read);
+  const input = createGuideInput(read);
   let page: ScrollRef | null = null;
   const home = (f: Guide): Pill[] => {
     const route = (f as Routed).pageRoute, run = f.toggleLayout && (route ?? f.toggleLayout);
@@ -483,9 +426,9 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
         <View style={{width:44}}/>
       </View>
       <Scroll ref={(v)=>{page=v}} testID="cinema-channel-scroll"
-        scrollable={platform.idiom==="pad"||platform.idiom==="phone"}
+        scrollable={input.scrollable()}
         style={{flex:1,minHeight:0}} contentStyle={{gap:8,paddingBottom:8}}>
-      <View onWheel={wheel} style={{gap:8,flexShrink:0}}>
+      <View onWheel={input.wheel()} style={{gap:8,flexShrink:0}}>
         <Each of={places()} key={(p: Place)=>p.view}>{(p)=>mountedBand(p,wide,clock,logo)}</Each>
       </View>
       {touchPages(read)}
@@ -941,8 +884,45 @@ function mProgress(value: number) {
   ) : null;
 }
 
-function mCard(id: string, card: Browse["cards"][number], index: number, art: number) {
-  const value = mPercent(card.completed, card.positionSecs, card.durationSecs);
+// Keep decorative nodes within one browse lease. Every offer still builds
+// fresh hit targets, accessibility labels and focus reveal callbacks.
+type CardFace = {
+  art: number;
+  value: number;
+  title: string;
+  focused: boolean;
+  picture: ReturnType<typeof mCardArt>;
+  caption: ReturnType<typeof mCardText>;
+};
+
+function mountedMedia(read: () => Browse | Detail) {
+  const faces = computed<CardFace[]>((previous) => {
+    const f = read();
+    if (f.page === "detail") return [];
+    return f.cards.map((card, index) => {
+      const last = previous?.[index];
+      const { title, focused } = card;
+      const art = f.offset + index;
+      const value = mPercent(card.completed, card.positionSecs, card.durationSecs);
+      const sameProgress = last && last.value === value;
+      return {
+        art, value, title, focused,
+        picture: sameProgress && last.art === art ? last.picture : mCardArt(art, value),
+        caption: sameProgress && last.title === title && last.focused === focused
+          ? last.caption : mCardText(title, value, focused),
+      };
+    });
+  });
+  return <>{() => {
+    const f = read();
+    return f.page === "detail" ? mDetail(f) : mBrowse(f, faces());
+  }}</>;
+}
+
+export const mountedViews = { movies: mountedMedia, shows: mountedMedia };
+
+function mCard(id: string, card: Browse["cards"][number], index: number, art: number, face?: CardFace) {
+  const value = face?.value ?? mPercent(card.completed, card.positionSecs, card.durationSecs);
   const reveal = mReveal(card.focused);
   return (
     <View
@@ -963,13 +943,13 @@ function mCard(id: string, card: Browse["cards"][number], index: number, art: nu
         overflow: "hidden",
       }}
     >
-      {mCardArt(art, value)}
-      {mCardText(card.title, value, card.focused)}
+      {face?.picture ?? mCardArt(art, value)}
+      {face?.caption ?? mCardText(card.title, value, card.focused)}
     </View>
   );
 }
 
-function mBrowse(f: Browse) {
+function mBrowse(f: Browse, faces?: readonly CardFace[]) {
   const id = "cinema-" + f.kind;
   const picked = f.cards.find((item) => item.focused);
   const progress = picked ? mPercent(picked.completed, picked.positionSecs, picked.durationSecs) : 0;
@@ -1026,7 +1006,7 @@ function mBrowse(f: Browse) {
               const index = row * columns + column;
               const card = f.cards[index];
               return card
-                ? mCard(id, card, index, f.offset + index)
+                ? mCard(id, card, index, f.offset + index, faces?.[index])
                 : <View style={{ flex: 1, minWidth: 0 }} />;
             })}
           </View>

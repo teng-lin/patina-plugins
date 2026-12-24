@@ -1,6 +1,5 @@
-import type { WheelEvent } from "nsh";
 import { platform, cleanup, computed, effect, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, windowSize } from "nsh";
-import { recycledKeys } from "patina-sdk";
+import { createGuideInput, recycledKeys } from "patina-sdk";
 import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
 
@@ -1705,29 +1704,6 @@ function compactTab(id:string,label:string,icon:string | ReturnType<typeof Image
   </View>;
 }
 
-// The list is only a window into the schedule. Scroll the host cursor
-// past that window, keeping the wheel accumulator local to this render.
-function gWheelRows(f: Guide) {
-  let carry = 0, last = 0, timeAxis = false;
-  return (e: WheelEvent) => {
-    if (f.covered || e.modifiers.control || e.modifiers.platform) return;
-    const horizontal = e.modifiers.shift || Math.abs(e.delta.x) > Math.abs(e.delta.y);
-    const distance = horizontal && e.delta.x ? e.delta.x : e.delta.y;
-    if (!distance) return;
-    const now = Date.now();
-    if (now-last > 220 || horizontal !== timeAxis || carry * distance < 0) carry = 0;
-    last = now;
-    timeAxis = horizontal;
-    carry += distance;
-    if (e.deltaMode === "points" && Math.abs(carry) < (horizontal ? 50 : 28)) return;
-    const forward = carry > 0;
-    carry = 0;
-    const next = horizontal ? (forward ? f.later : f.earlier)
-      : forward ? (f.rowDown ?? f.rowsDown) : (f.rowUp ?? f.rowsUp);
-    next?.();
-  };
-}
-
 // Opening TV Guide is the host's route, not an offer about content. The host
 // owns its identity and withdraws it. Older hosts send none: then the button
 // follows each offer, as every other button does.
@@ -2792,11 +2768,14 @@ function liveBands(read: LiveGuide, wide: boolean) {
     }));
     return frame.rows.map((row,index) => ({view:views[index]!,offer,index,row}));
   });
-  const cursor = computed(() => read().time);
+  // Touch owns its offset until keys resume, even if the focused row stays
+  // the same. Desktop wheel steps still follow focus without keyboard input.
+  const native = platform.idiom === "phone" || platform.idiom === "pad";
+  const cursor = computed(() => native && !read().keys ? undefined : read().time);
   return <Each of={places()} key={(p: Place)=>p.view}>{p=>liveRow(p,wide,cursor,logo)}</Each>;
 }
 
-function liveRow(place: () => Place, wide: boolean, cursor: () => string, logo?: MountedLogo) {
+function liveRow(place: () => Place, wide: boolean, cursor: () => string | undefined, logo?: MountedLogo) {
   const height = wide ? 64 : 72;
   const width = wide ? channelWidth : 82;
   const row = () => place().row;
@@ -2804,14 +2783,15 @@ function liveRow(place: () => Place, wide: boolean, cursor: () => string, logo?:
   const hasMenu = computed(() => !!row()?.menu);
   const listing = () => gListing(row());
   const next = () => row()?.next;
+  const nextTitle = computed(() => next()?.title || "");
   const muted = () => focused() ? "#51515D" : "#C1C1CF";
   let node: ViewRef | null = null;
   let laidOut = false;
   const reveal = () => {
-    if (focused() && laidOut) node?.reveal({horizontal:"nearest",vertical:"nearest",animated:false});
+    if (focused() && cursor() !== undefined && laidOut) node?.reveal({horizontal:"nearest",vertical:"nearest",animated:false});
   };
   // Horizontal navigation changes the guide cursor without changing the focused channel.
-  effect(() => { if (focused()) cursor(); reveal(); });
+  effect(reveal);
   return <View ref={v=>{node=v}} onLayout={()=>{laidOut=true;reveal()}}
     style={{height,flexShrink:0,flexDirection:"row",alignItems:"center",gap:columnGap}}>
     <View testID={"uhf-guide-"+place().index} style={{flex:1,minWidth:0,height}}>
@@ -2830,7 +2810,7 @@ function liveRow(place: () => Place, wide: boolean, cursor: () => string, logo?:
         </View>
         {wide ? <View style={{flex:1,minWidth:0,height,paddingHorizontal:12,justifyContent:"center",gap:2,borderRadius:10,overflow:"hidden",backgroundColor:"#1D1D26"}}>
           <Text style={{fontSize:12,color:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>{next()?.timeSpan || " "}</Text>
-          <Text style={{fontSize:17,color:next()?.title?gText:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>{next()?.title || "—"}</Text>
+          <Text style={{fontSize:17,color:nextTitle()?gText:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>{nextTitle() || "—"}</Text>
         </View> : null}
       </View>
       <Each of={[place()]} key={(p: Place)=>p.offer}>{p=>rowTarget(p().row,height)}</Each>
@@ -2892,7 +2872,8 @@ export function mountedGuide(live: LiveGuide) {
   const shape = computed(() => {
     const f = read();
     if (!f.timeline || !f.rows.length || f.emptyMessage || f.columnsWidth) return "";
-    return [f.rows.length,windowSize().width>=740,windowSize().height<590].join("/");
+    // Each already reconciles a shorter or longer nonempty window.
+    return [windowSize().width>=740,windowSize().height<590].join("/");
   });
   // Whatever changes Home's frame, or withdraws TV Guide, mounts a new button.
   const home = computed(() => {
@@ -3125,6 +3106,8 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
       </View>
     );
   }
+  const input = createGuideInput(read);
+  const playing = computed(() => read().preview.playing);
   const bands = live ? liveBands(read,wide) : f.rows.map((row,index) => gRow(row,index,wide));
   return (
     <View
@@ -3133,7 +3116,7 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
         flex: 1,
         minHeight: 0,
         flexDirection: "row",
-        backgroundColor: read().preview.playing ? "#090910DF" : "#101015",
+        backgroundColor: playing() ? "#090910DF" : "#101015",
       }}
     >
       {f.columnsWidth > 0 ? (
@@ -3156,8 +3139,8 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
         {gSummary(read,wide)}
         {scheduleTools(read,wide)}
         {f.rows.length ? gHeading(read,wide) : null}
-        <Scroll style={{flex:1,minHeight:0}} contentStyle={{gap:6,paddingBottom:14}}>
-          <View onWheel={gWheelRows(read())} style={{gap:6,flexShrink:0}}>{bands}</View>
+        <Scroll scrollable={input.scrollable()} style={{flex:1,minHeight:0}} contentStyle={{gap:6,paddingBottom:14}}>
+          <View onWheel={input.wheel()} style={{gap:6,flexShrink:0}}>{bands}</View>
           {touchPages(read)}
         {f.emptyMessage ? (
           <Text style={{ fontSize: 17, color: gText, lineHeight: 24 }}>
