@@ -1,0 +1,67 @@
+"""Release packaging checks. The guide tests run separately via guides.py check."""
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import guides
+
+
+def fixture(kit, name, output):
+    output.mkdir()
+    code = f"// synthetic {name}".encode()
+    (output / "Plugin.js").write_bytes(code)
+    data = {"id": "lab." + name, "api": 5, "sha256": hashlib.sha256(code).hexdigest()}
+    (output / "manifest.json").write_text(json.dumps(data))
+    (output / "App.test.tsx").write_text("must stay private")
+
+
+class Packages(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    @patch.object(guides, "verify", fixture)
+    def test_reproducible_catalog_and_contents(self):
+        a, b = self.root / "first", self.root / "second"
+        for folder in (a, b):
+            guides.assemble(None, folder)
+        self.assertEqual({p.name: p.read_bytes() for p in a.iterdir()},
+                         {p.name: p.read_bytes() for p in b.iterdir()})
+        index = json.loads((a / "guides.json").read_text())
+        self.assertEqual(index["sdk"], guides.PIN)
+        self.assertEqual({entry["id"] for entry in index["plugins"]},
+                         {"lab." + name for name in guides.EXAMPLES})
+        for entry in index["plugins"]:
+            path = a / entry["file"]
+            self.assertEqual(path.stat().st_size, entry["bytes"])
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), entry["archiveSha256"])
+            with zipfile.ZipFile(path) as package:
+                self.assertEqual(package.namelist(), ["manifest.json", "Plugin.js"])
+                self.assertEqual(json.loads(package.read("manifest.json")),
+                                 {key: entry[key] for key in ("id", "api", "sha256")})
+                self.assertEqual(hashlib.sha256(package.read("Plugin.js")).hexdigest(), entry["sha256"])
+
+    def test_mismatched_module_aborts_without_publishing(self):
+        def corrupt(kit, name, output):
+            fixture(kit, name, output)
+            if name == "uhf":
+                (output / "Plugin.js").write_bytes(b"changed")
+
+        with patch.object(guides, "verify", corrupt), self.assertRaisesRegex(ValueError, "uhf"):
+            guides.assemble(None, self.root / "assets")
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_existing_output_is_preserved(self):
+        with patch.object(guides, "verify") as verify, self.assertRaises(ValueError):
+            guides.assemble(None, self.root)
+        verify.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
