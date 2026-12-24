@@ -1,5 +1,5 @@
-import { platform, cleanup, computed, effect, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, windowSize } from "nsh";
-import { createGuideInput, recycledKeys } from "patina-sdk";
+import { PanResponder, platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type WheelEvent, windowSize } from "nsh";
+import { createGuideInput, createTheme, recycledKeys, TimelineRow, TimelineRuler } from "patina-sdk";
 import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
 
@@ -104,6 +104,35 @@ function gStep(id: string, label: string, run?: Command, name = label) {
   return run ? gPill(id, label, run, undefined, name) : null;
 }
 
+// The one Back button: a round chevron at the top left of every page, where the
+// Sports hub has its own. Patina decides where Back goes, Escape included.
+const backSize = 48;
+const backLeft = 20;
+const backTop = 16;
+function backChevron(id: string, run?: Command) {
+  return run ? (
+    <View
+      testID={id}
+      accessible
+      role="button"
+      accessibilityLabel="Back"
+      onPress={run}
+      hoverStyle={{ opacity: 0.84 }}
+      style={{
+        width: backSize,
+        height: backSize,
+        flexShrink: 0,
+        borderRadius: backSize / 2,
+        backgroundColor: "#19191CE0",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Text style={{ color: gText, fontSize: 30, lineHeight: 34, fontWeight: "600" }}>‹</Text>
+    </View>
+  ) : null;
+}
+
 function gLine(text: string, size = 13, color = gMuted) {
   return text ? (
     <Text
@@ -146,95 +175,113 @@ function gListing(row?: Guide["rows"][number]) {
     : { title: "", timeSpan: "", live: false };
 }
 
-function gSummary(read: () => Guide, wide: boolean) {
+function gSummary(read: () => Guide, wide: boolean, beside: boolean) {
   const current = computed(() => read().rows.find((row) => row.focused));
   const listing = () => gListing(current());
-  const hasCurrent = computed(() => !!current());
-  const short = windowSize().height < 590;
+  const short = !beside || windowSize().height < 590;
   const size = short ? 21 : wide ? 29 : 23;
   return (
-    <View style={{height: short ? 108 : 168, flexShrink:0, overflow:"hidden",
-      flexDirection:"row", alignItems:"center", gap:22}}>
-      {wide ? <View style={{width:short?118:156}}>
-        {hasCurrent() ? liveTile(current, short ? 118 : 156, short ? 72 : 96, tileLogo(read)) : null}
-      </View> : null}
-      <View style={{flex:1,minWidth:0,gap:5}}>
-        <Text style={{fontSize:14,color:"#D2D3DC",numberOfLines:1,textOverflow:"ellipsis"}}>
-          {gJoin([listing().title ? read().channel : "", read().source, listing().timeSpan]) || " "}
-        </Text>
-        <Text accessible role="header" style={{color:gText,fontSize:size,height:size+8,
-          fontWeight:"700",numberOfLines:1,textOverflow:"ellipsis"}}>
-          {listing().title || read().channel || read().groups.label}
-        </Text>
-        <Text style={{color:"#C4C4CF",fontSize:short?14:16,lineHeight:21,height:short?21:42,
-          numberOfLines:short?1:2,textOverflow:"ellipsis"}}>{(listing().title && read().description) || " "}</Text>
-        <Text style={{fontSize:13,color:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>
-          {read().next.title ? "Next  ·  " + gJoin([read().next.title, read().next.timeSpan]) : " "}
-        </Text>
-      </View>
+    <View style={{height: short ? 108 : 168, flexShrink:0, overflow:"hidden", justifyContent:"center", gap:5}}>
+      <Text style={{fontSize:14,color:"#D2D3DC",numberOfLines:1,textOverflow:"ellipsis"}}>
+        {gJoin([listing().title ? read().channel : "", read().source, listing().timeSpan]) || " "}
+      </Text>
+      <Text accessible role="header" style={{color:gText,fontSize:size,height:size+8,
+        fontWeight:"700",numberOfLines:1,textOverflow:"ellipsis"}}>
+        {listing().title || read().channel || read().groups.label}
+      </Text>
+      <Text style={{color:"#C4C4CF",fontSize:short?14:16,lineHeight:21,height:short?21:42,
+        numberOfLines:short?1:2,textOverflow:"ellipsis"}}>{(listing().title && read().description) || " "}</Text>
+      <Text style={{fontSize:13,color:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>
+        {read().next.title ? "Next  ·  " + gJoin([read().next.title, read().next.timeSpan]) : " "}
+      </Text>
     </View>
   );
 }
 
-// Match the header and every programme pair, including gaps in the EPG.
+// Patina lays the one video surface out in a corner and never moves it for a
+// page. Leave that rectangle clear and paint everything around it.
+type Slot = Readonly<{ x: number; y: number; width: number; height: number; corner: boolean }>;
+function pictureSlot(f: Guide): Slot {
+  const { width, height } = windowSize();
+  const { x, y, width: w, height: h } = f.preview;
+  if (w > 0 && h > 0 && h < height * 0.75) return { x, y, width: w, height: h, corner: true };
+  // An older host fills the window with the picture. Keep the same layout.
+  const own = width < 600 ? width - 24 : Math.min(width * 0.32, (height * 0.33 - 24) * 16 / 9);
+  return { x: 12, y: 12, width: Math.round(own), height: Math.round(own * 9 / 16), corner: false };
+}
+function readSlot(read: () => Guide) {
+  return computed<Slot>((last) => {
+    const next = pictureSlot(read());
+    return last && last.x === next.x && last.y === next.y && last.width === next.width
+      && last.height === next.height && last.corner === next.corner ? last : next;
+  });
+}
+const slotBottom = (slot: Slot) => slot.y + slot.height + 12;
+const besidePicture = (slot: Slot) => slot.width < windowSize().width * 0.6;
+
+function aroundPicture(slot: () => Slot, playing: () => boolean, color: string, veil: string) {
+  return () => {
+    const { x, y, width, height, corner } = slot();
+    if (!playing() || !corner) return <View style={{...mFill,pointerEvents:"none",backgroundColor:playing()?veil:color}} />;
+    const fill = { position: "absolute", backgroundColor: color, pointerEvents: "none" } as const;
+    return <>
+      <View style={{...fill,top:0,left:0,right:0,height:y}} />
+      <View style={{...fill,top:y,left:0,width:x,height}} />
+      <View style={{...fill,top:y,left:x+width,right:0,height}} />
+      <View style={{...fill,top:y+height,left:0,right:0,bottom:0}} />
+    </>;
+  };
+}
+
+function pictureButton(read: LiveGuide, slot: () => Slot) {
+  const playing = computed(() => read().preview.playing);
+  return <View testID="uhf-picture" style={{position:"absolute",left:slot().x,top:slot().y,width:slot().width,height:slot().height,
+    alignItems:"center",justifyContent:"center",backgroundColor:playing()?"transparent":"#1D1D26"}}>
+    {() => playing() ? null : gLine("Nothing playing",15)}
+    {offerHit("uhf-picture-open",() => read().preview.open,() => "Back to the player",0,
+      () => ({disabled:!read().preview.open,selected:false}))}
+  </View>;
+}
+
+// The ruler and every row share one column layout, so times line up.
 const channelWidth = 106;
 const menuWidth = 44;
 const columnGap = 6;
+const rowGap = 6;
+const stationWidth = (wide: boolean) => (wide ? channelWidth : 82);
+const rowHeight = (wide: boolean) => (wide ? 64 : 72);
 
-function gHeading(read: () => Guide, wide: boolean) {
+function gHeading(read: () => Guide, wide: boolean, theme: TimelineTheme, drift: () => number, measure: (width: number) => void) {
   return (
-    <View style={{height:26,flexShrink:0,flexDirection:"row",alignItems:"center",gap:columnGap}}>
-      <View style={{width:wide?channelWidth:82}}>{gLine("Channel",14)}</View>
-      <View style={{flex:1,minWidth:0,paddingHorizontal:12}}>
-        <Text style={{fontSize:14,color:gText,numberOfLines:1,textOverflow:"ellipsis"}}>{read().time || "Programme"}</Text>
+    <View style={{height:30,flexShrink:0,flexDirection:"row",alignItems:"center",gap:columnGap}}>
+      <View style={{width:stationWidth(wide)}}>
+        <Text style={{fontSize:14,color:gText,numberOfLines:1,textOverflow:"ellipsis"}}>{read().time || "Channel"}</Text>
       </View>
-      {wide ? <View style={{flex:1,minWidth:0,paddingHorizontal:12}}>
-        {gLine("Up next",14)}
-      </View> : null}
+      <View onLayout={(e) => measure(e.bounds.size.width)} style={{flex:1,minWidth:0,overflow:"hidden"}}>
+        {/* The steps a finger, wheel or remote makes, for a screen reader. */}
+        <View testID="uhf-time" accessible role="adjustable" accessibilityLabel="Guide time"
+          accessibilityValue={{ text: read().time || "" }}
+          accessibilityActions={[{ name: "increment" }, { name: "decrement" },
+            { name: "more", label: "More channels" }, { name: "previous", label: "Previous channels" }]}
+          onAccessibilityAction={(e) => {
+            const f = read();
+            const run = { increment: f.later, decrement: f.earlier, more: f.rowsDown, previous: f.rowsUp }[e.actionName];
+            run?.();
+          }}
+          style={{flexDirection:"row",left:drift()}}>
+          <TimelineRuler theme={theme} time={() => read().time || ""} compact={() => !wide} testID="uhf-ruler" />
+        </View>
+      </View>
       <View style={{width:menuWidth}} />
     </View>
   );
 }
 
-function gRow(row: Guide["rows"][number], index: number, wide: boolean) {
-  const id = "uhf-guide-" + index;
-  const reveal = gReveal(row.focused);
-  const height = wide ? 64 : 72;
-  const next = gJoin([row.next.title, row.next.timeSpan]);
-  const ink = row.focused ? gInk : gText;
-  const muted = row.focused ? "#51515D" : "#C1C1CF";
-  const listing = gListing(row);
-  const label = gJoin([row.channel, listing.title, listing.timeSpan,
-    row.playing ? "Playing" : listing.live ? "Live" : "", next && "Next " + next], ", ");
-  return (
-    <View ref={reveal.ref} onLayout={reveal.onLayout}
-      style={{height,flexShrink:0,flexDirection:"row",alignItems:"center",gap:columnGap}}>
-      {/* One hit region includes the logo, gutters and programme cells. The
-          future label never owns a separate command. Options stays a sibling. */}
-      <View testID={id} accessible role={row.select ? "button" : undefined}
-        accessibilityLabel={label || "Unavailable"} accessibilityState={{disabled:!row.select}}
-        onPress={row.select} onContextMenu={row.menu} onLongPress={row.menu}
-        hoverStyle={row.select ? {opacity:0.86} : undefined}
-        style={{flex:1,minWidth:0,height,flexDirection:"row",alignItems:"center",gap:columnGap}}>
-        {gTile(row, wide ? channelWidth : 82, height)}
-        <View style={{flex:1,minWidth:0,height,paddingHorizontal:12,justifyContent:"center",
-          gap:2,borderRadius:10,overflow:"hidden",backgroundColor:row.focused?gText:"#252530"}}>
-          {gLine(gJoin([listing.live ? "LIVE" : "", listing.timeSpan, listing.title ? row.channel : ""]) || " ",12,muted)}
-          {gLine(listing.title || row.channel || "Unavailable",wide?18:16,ink)}
-          {!wide ? gLine(next ? "Next  ·  " + next : " ",13,muted) : null}
-        </View>
-        {wide ? (
-          <View style={{flex:1,minWidth:0,height,paddingHorizontal:12,justifyContent:"center",
-            gap:2,borderRadius:10,overflow:"hidden",backgroundColor:"#1D1D26"}}>
-            {gLine(row.next.timeSpan || " ",12)}
-            {gLine(row.next.title || "—",17,row.next.title?gText:gMuted)}
-          </View>
-        ) : null}
-      </View>
-      <View style={{width:menuWidth}}>
-        {gStep(id+"-menu", "•••", row.menu, "Options for " + row.channel)}
-      </View>
-    </View>
+type TimelineTheme = ReturnType<typeof createTheme>;
+function timelineTheme(wide: boolean): TimelineTheme {
+  return createTheme(
+    () => ({ background: "#101015", text: gText, muted: "#C1C1CF", accent: gText }),
+    () => ({ mode: "extend", tokens: { onAccent: gInk, surface: "#252530", gap: wide ? 10 : 6, bodySize: wide ? 16 : 14 } }),
   );
 }
 
@@ -542,15 +589,9 @@ function mBody(text: string) {
 }
 
 function mTop(id: string, label: string, close: Control) {
-  const text = close.label || (close.run ? "‹ Back" : "");
   return (
     <>
-      {mPill({
-        ...close,
-        id: id + "-close",
-        label: text,
-        name: text === "‹" ? "Back" : text,
-      })}
+      {backChevron(id + "-close", close.run)}
       <View style={{ marginHorizontal: 8 }}>{mTitle(label, 24)}</View>
     </>
   );
@@ -673,8 +714,9 @@ function mBrowse(f: Browse) {
         style={{
           ...mRow,
           justifyContent: "space-between",
-          paddingHorizontal: compact ? 12 : 24,
-          paddingTop: compact ? 6 : 12,
+          paddingLeft: backLeft,
+          paddingRight: compact ? 12 : 24,
+          paddingTop: backTop,
           paddingBottom: 8,
         }}
       >
@@ -844,7 +886,7 @@ function mDetail(f: Detail) {
       style={{ flex: 1, minHeight: 0, backgroundColor: mInk }}
     >
       {mBackdrop()}
-      <View style={{ ...mRow, paddingHorizontal: gutter, paddingVertical: 8 }}>
+      <View style={{ ...mRow, paddingLeft: backLeft, paddingRight: gutter, paddingTop: backTop, paddingBottom: 8 }}>
         {mTop(id, f.kind === "movies" ? "Movies" : "Shows", f.close)}
       </View>
       <Scroll
@@ -1248,9 +1290,10 @@ function renderRecordings(f: Recordings) {
         style={{
           flexDirection: "row",
           flexWrap: "wrap",
-          alignItems: "center",
-          paddingHorizontal: gutter,
-          paddingTop: compact || height < 540 ? 6 : 22,
+          alignItems: "flex-start",
+          paddingLeft: backLeft,
+          paddingRight: gutter,
+          paddingTop: backTop,
           paddingBottom: compact || height < 540 ? 6 : 16,
           gap: compact ? 6 : 16,
           borderBottomWidth: 1,
@@ -1258,7 +1301,7 @@ function renderRecordings(f: Recordings) {
           backgroundColor: rColors.bg,
         }}
       >
-        {rControl(id + "-close", f.close, "‹ Back")}
+        {backChevron(id + "-close", f.close.run)}
         <View
           style={{
             flexGrow: 1,
@@ -1687,6 +1730,9 @@ function renderRecordings(f: Recordings) {
 
 
 export const guideLayout = "backdrop";
+// Keep the picture in Patina's preview corner, as the Sports hub does. A host
+// that does not know this option still lays the picture under the whole page.
+export const guidePreview = "corner";
 export const guideNavigation = "shelf";
 export const guideReturn = "direct";
 // Keep the same navigation mounted for pointer and directional input.
@@ -1726,7 +1772,7 @@ function homeFacts(f: Guide) {
   const nav = f.navigation ?? [];
   const cardWidth = wide ? Math.min(270, Math.max(146, width * 0.14)) : 142;
   const short = height < 610;
-  const heroHeight = short ? 148 : wide ? Math.max(240, height * 0.57) : Math.max(216, Math.min(540, height * 0.41));
+  const heroHeight = short ? 148 : wide ? Math.max(240, height * 0.57) : f.preview.playing ? 216 : Math.max(216, Math.min(540, height * 0.41));
   const listing = gListing(current);
   const title =
     current?.state === "unavailable"
@@ -1749,6 +1795,7 @@ function homeFacts(f: Guide) {
   return {f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef};
 }
 
+const shelfGap = 16;
 // Keep the page, shelf and route mounted. Cards still retire with each offer.
 function mountedHome(read: LiveGuide) {
   const first = untracked(read);
@@ -1756,13 +1803,35 @@ function mountedHome(read: LiveGuide) {
   let page: ScrollRef | null = null;
   let shelf: ScrollRef | null = null;
   // A touch repaint must neither reset the page nor reveal the shelf through it.
-  const native = platform.idiom === "phone" || platform.idiom === "pad";
+  const native = byTouch();
   const follow = (f: Guide) => !native || f.keys || f === first;
   effect(() => {
     if (!follow(read())) return;
     page?.scrollTo({y:0,animated:false});
     shelf?.scrollTo({x:0,animated:false});
   });
+  const glide = native ? createGlide(read, "x", () => cardWidth + 6 + shelfGap) : undefined;
+  const wheel = shelfWheel(read);
+  // While something plays, its corner stays clear above the page.
+  const slot = readSlot(read);
+  const playing = computed(() => read().preview.playing);
+  const framed = computed(() => playing() && slot().corner);
+  const navWidth = () => Math.max(220, Math.min(340, windowSize().width * 0.22), framed() ? slot().x + slot().width - 18 : 0);
+  const beside = untracked(() => besidePicture(slot()));
+  const shelfHeight = cardWidth * 0.48 + 80;
+  // Only the drawing side differs: a finger drags the cards, a wheel steps them.
+  const shelfFrame = (cards: any) => glide ? (
+    <View testID="uhf-shelf" {...glide.pan} panActivation={{ activeOffsetX: 10, failOffsetY: 10 }}
+      onLayout={(e) => glide.measure(e.bounds.size.width)} style={{ height: shelfHeight, overflow: "hidden" }}>
+      <View style={{ flexDirection: "row", gap: shelfGap, left: -glide.along() }}>{cards}</View>
+      {glideStopper(glide)}
+    </View>
+  ) : (
+    <View testID="uhf-shelf" onWheel={wheel}>
+      <Scroll horizontal scrollable={false} ref={(node) => { shelf = node; }} style={{ height: shelfHeight }}
+        contentStyle={{ flexDirection: "row", gap: shelfGap }}>{cards}</Scroll>
+    </View>
+  );
   const part = (draw: (h: ReturnType<typeof homeFacts>) => any) => () => draw(homeFacts(read()));
   return (
     <View
@@ -1771,43 +1840,24 @@ function mountedHome(read: LiveGuide) {
         flex: 1,
         minHeight: 0,
         marginLeft: first.columnsWidth,
-        backgroundColor: first.preview.playing ? "transparent" : gInk,
       }}
     >
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
-      {f.preview.playing ? (
-        <View
-          style={{
-            ...mFill,
-            pointerEvents: "none",
-            backgroundImage:
-              wide ? "linear-gradient(to bottom, #00000045 0%, #00000096 32%, #040305E8 80%, #040305 100%)" : "linear-gradient(to bottom, #04030599 0%, #040305B8 24%, #040305B8 46%, #040305E8 80%, #040305 100%)",
-          }}
-        />
-      ) : (
-        mPhoto(current?.channel ? gHash(current.channel) % 7 : 0, [
-          "linear-gradient(to bottom, #15090122 0%, #18080255 38%, #060508ED 77%, #060508 100%)",
-          "linear-gradient(to right, #130909B0 0%, #29140B66 48%, #13050900 100%)",
-        ])
-      )}
+      {aroundPicture(slot, playing, "#060508", "#040305C8")}
+{part(({current})=><>
+      {playing() ? null : mPhoto(current?.channel ? gHash(current.channel) % 7 : 0, [
+        "linear-gradient(to bottom, #15090122 0%, #18080255 38%, #060508ED 77%, #060508 100%)",
+        "linear-gradient(to right, #130909B0 0%, #29140B66 48%, #13050900 100%)",
+      ])}
 </>)}
-      <Scroll
-        ref={(node) => { page = node; }}
-        style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ padding: wide ? 18 : 10 }}
-      >
-        <View
-          style={{
-            flexDirection: wide ? "row" : "column",
-            gap: wide ? 32 : 10,
-          }}
-        >
+      {() => framed() && !beside ? <View style={{height:slotBottom(slot())-10,flexShrink:0}} /> : null}
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
 {part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
           {wide && nav.length ? (
+            <Scroll scrollbar={false}
+              style={{ width: navWidth(), flexShrink: 0, marginLeft: 18, marginTop: framed() ? slotBottom(slot()) : 18, marginBottom: 18 }}>
             <View
               style={{
-                width: Math.max(220, Math.min(340, width * 0.22)),
-                minHeight: height - 36,
+                minHeight: height - 36 - (framed() ? slotBottom(slot()) - 18 : 0),
                 backgroundColor: "#1F191ACC",
                 borderColor: "#FFFFFF22",
                 borderWidth: 1,
@@ -1821,8 +1871,8 @@ function mountedHome(read: LiveGuide) {
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  padding: 18,
-                  marginBottom: 14,
+                  padding: framed() ? 8 : 18,
+                  marginBottom: framed() ? 0 : 14,
                 }}
               >
                 <Text style={{ fontSize: 24, fontWeight: "900", color: gText }}>
@@ -1965,8 +2015,14 @@ function mountedHome(read: LiveGuide) {
                 </View>
               ) : null}
             </View>
+            </Scroll>
           ) : null}
 </>)}
+      <Scroll
+        ref={(node) => { page = node; }}
+        style={{ flex: 1, minHeight: 0 }}
+        contentStyle={{ padding: wide ? 18 : 10, paddingLeft: wide ? 32 : 10 }}
+      >
           <View style={{ flex: 1, minWidth: 0, gap: short ? 8 : 12 }}>
 {part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
             {!wide ? (
@@ -2126,8 +2182,6 @@ function mountedHome(read: LiveGuide) {
                 style={{ flex: 1, minWidth: 0, minHeight:44, justifyContent:"center" }}>
                 {gLine(f.groups.label || "Channels", wide ? 22 : 17, "#D6D1D1")}
               </View>
-              {gStep("uhf-home-prev", "‹", f.rowsUp, "Previous channels")}
-              {gStep("uhf-home-next", "›", f.rowsDown, "More channels")}
               {gStep(
                 "uhf-guide-groups",
                 "View all",
@@ -2136,12 +2190,12 @@ function mountedHome(read: LiveGuide) {
               )}
             </View>
 </>)}
-            <Scroll
-              horizontal
-              ref={(node) => { shelf = node; }}
-              style={{ height: cardWidth * 0.48 + 80 }}
-              contentStyle={{ flexDirection: "row", gap: 16 }}
-            >
+            <View testID="uhf-shelf-pages" accessible role="adjustable" accessibilityLabel="Channels"
+              accessibilityValue={{ text: read().channel }}
+              accessibilityActions={[{ name: "increment", label: "More channels" }, { name: "decrement", label: "Previous channels" }]}
+              onAccessibilityAction={(e) => (e.actionName === "increment" ? read().rowsDown : read().rowsUp)?.()}
+              style={{ height: 1, marginBottom: -1 }} />
+            {shelfFrame(<>
               {part(({f,browsingMenu}) => f.rows.map((row, n) => {
                 const item = gListing(row);
                 const focus = gReveal(row.focused && !browsingMenu && follow(f));
@@ -2192,7 +2246,7 @@ function mountedHome(read: LiveGuide) {
                   </View>
                 );
               }))}
-            </Scroll>
+            </>)}
 {part(({current})=><>
             {current?.next.title
               ? gLine(
@@ -2203,8 +2257,8 @@ function mountedHome(read: LiveGuide) {
               : null}
 </>)}
           </View>
-        </View>
       </Scroll>
+      </View>
 {part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
       {!wide && nav.length ? (
         <Scroll horizontal scrollbar={false} testID="uhf-home-tabs"
@@ -2227,495 +2281,15 @@ function mountedHome(read: LiveGuide) {
         </Scroll>
       ) : null}
 </>)}
+      {() => framed() ? pictureButton(read, slot) : null}
     </View>
   );
 }
 
 function renderGuide(f: Guide) {
-  if (
-    f.timeline ||
-    !f.rows.length ||
-    (!f.covered && !f.switchPage)
-  )
-    return renderSchedule(f);
-  const { width, height } = windowSize();
-  const wide = width - f.columnsWidth >= 820;
-  const current = f.rows.find((row) => row.focused);
-  const nav = f.navigation ?? [];
-  const cardWidth = wide ? Math.min(270, Math.max(146, width * 0.14)) : 142;
-  const short = height < 610;
-  const heroHeight = short ? 148 : wide ? Math.max(240, height * 0.57) : Math.max(216, Math.min(540, height * 0.41));
-  const listing = gListing(current);
-  const title =
-    current?.state === "unavailable"
-      ? "Unavailable"
-      : listing.title || current?.channel || f.groups.label;
-  const openGuide = f.switchPage;
-  const browsingMenu = !!(
-    f.destinationFocus ||
-    f.listFocus ||
-    f.addPlaylist?.focused
-  );
-  const list = f.favorites?.run
-    ? f.favorites
-    : f.allChannels?.run
-      ? f.allChannels
-      : undefined;
-  const listID = f.favorites?.run ? "uhf-home-favorites" : "uhf-home-all";
-  const addRef = gReveal(!!f.addPlaylist?.focused);
-  const listRef = gReveal(!!f.listFocus);
-  return (
-    <View
-      testID="uhf-guide"
-      style={{
-        flex: 1,
-        minHeight: 0,
-        marginLeft: f.columnsWidth,
-        backgroundColor: f.preview.playing ? "transparent" : gInk,
-      }}
-    >
-      {f.preview.playing ? (
-        <View
-          style={{
-            ...mFill,
-            pointerEvents: "none",
-            backgroundImage:
-              wide ? "linear-gradient(to bottom, #00000045 0%, #00000096 32%, #040305E8 80%, #040305 100%)" : "linear-gradient(to bottom, #04030599 0%, #040305B8 24%, #040305B8 46%, #040305E8 80%, #040305 100%)",
-          }}
-        />
-      ) : (
-        mPhoto(current?.channel ? gHash(current.channel) % 7 : 0, [
-          "linear-gradient(to bottom, #15090122 0%, #18080255 38%, #060508ED 77%, #060508 100%)",
-          "linear-gradient(to right, #130909B0 0%, #29140B66 48%, #13050900 100%)",
-        ])
-      )}
-      <Scroll
-        style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ padding: wide ? 18 : 10 }}
-      >
-        <View
-          style={{
-            flexDirection: wide ? "row" : "column",
-            gap: wide ? 32 : 10,
-          }}
-        >
-          {wide && nav.length ? (
-            <View
-              style={{
-                width: Math.max(220, Math.min(340, width * 0.22)),
-                minHeight: height - 36,
-                backgroundColor: "#1F191ACC",
-                borderColor: "#FFFFFF22",
-                borderWidth: 1,
-                borderRadius: 26,
-                padding: 12,
-                gap: 5,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: 18,
-                  marginBottom: 14,
-                }}
-              >
-                <Text style={{ fontSize: 24, fontWeight: "900", color: gText }}>
-                  PATINA
-                </Text>
-                {gLine(f.time, 15)}
-              </View>
-              <View
-                accessible
-                role="button"
-                accessibilityLabel="Home"
-                testID="uhf-home-reset"
-                onPress={f.home}
-                hoverStyle={{ opacity: 0.84 }}
-                style={{
-                  height: width * 0.034,
-                  minHeight: 44,
-                  borderRadius: 34,
-                  paddingHorizontal: 18,
-                  backgroundColor: "#FFFFFF18",
-                  flexDirection: "row",
-                  gap: 16,
-                  alignItems: "center",
-                }}
-              >
-                {gLine("⌂", 23, gText)}
-                {gLine(
-                  "Home",
-                  Math.max(16, width * 0.014),
-                  gText,
-                )}
-              </View>
-              {nav.map((item, n) => {
-                const active = f.destinationFocus === n + 1;
-                const reveal = gReveal(active);
-                const color = active ? gInk : "#E1DCDB";
-                const button = (
-                  <View
-                    accessible
-                    role="button"
-                    testID={"uhf-home-nav-" + n}
-                    accessibilityLabel={item.label}
-                    onPress={item.selected ? openGuide : item.run}
-                    ref={reveal.ref}
-                    onLayout={reveal.onLayout}
-                    hoverStyle={{ opacity: 0.76 }}
-                    style={{
-                      backgroundColor: active ? gText : "transparent",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      height: width * 0.034,
-                      minHeight: 44,
-                      borderRadius: 34,
-                      paddingHorizontal: 18,
-                    }}
-                  >
-                    <Image
-                      src={item.icon}
-                      style={{ width: 20, height: 20, tintColor: color }}
-                    />
-                    <View
-                      testID={active ? "uhf-nav-focus" : undefined}
-                      style={{ flex: 1, minWidth: 0 }}
-                    >
-                      {gLine(item.label, Math.max(16, width * 0.0137), color)}
-                    </View>
-                  </View>
-                );
-                return n === 0 ? (
-                  <View style={{ gap: 5 }}>
-                    {button}
-                    {list ? (
-                      <View
-                        testID={listID}
-                        accessible
-                        role="button"
-                        accessibilityLabel={list.label}
-                        onPress={list.run}
-                        ref={listRef.ref}
-                        onLayout={listRef.onLayout}
-                        hoverStyle={{ opacity: 0.76 }}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 12,
-                          minHeight: 44,
-                          height: width * 0.034,
-                          paddingHorizontal: 18,
-                          borderRadius: 28,
-                          backgroundColor: f.listFocus ? gText : "transparent",
-                        }}
-                      >
-                        {gLine(
-                          f.favorites?.run ? "♥" : "☷",
-                          21,
-                          f.listFocus ? gInk : gText,
-                        )}
-                        {gLine(
-                          list.label,
-                          Math.max(16, width * 0.0137),
-                          f.listFocus ? gInk : gText,
-                        )}
-                      </View>
-                    ) : null}
-                  </View>
-                ) : (
-                  button
-                );
-              })}
-              {f.addPlaylist ? (
-                <View
-                  testID="uhf-add-playlist"
-                  accessible
-                  role="button"
-                  accessibilityLabel={f.addPlaylist.label}
-                  onPress={f.addPlaylist.run}
-                  ref={addRef.ref}
-                  onLayout={addRef.onLayout}
-                  hoverStyle={{ opacity: 0.76 }}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 12,
-                    minHeight: 44,
-                    height: width * 0.034,
-                    paddingHorizontal: 18,
-                    borderRadius: 28,
-                    backgroundColor: f.addPlaylist.focused
-                      ? gText
-                      : "transparent",
-                  }}
-                >
-                  {gLine("＋", 20, f.addPlaylist.focused ? gInk : gText)}
-                  {gLine(
-                    f.addPlaylist.label,
-                    Math.max(16, width * 0.0137),
-                    f.addPlaylist.focused ? gInk : gText,
-                  )}
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-          <View style={{ flex: 1, minWidth: 0, gap: short ? 8 : 12 }}>
-            {!wide ? (
-              <View style={{height:48,flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:8}}>
-                <Text accessible role="header" style={{fontSize:26,fontWeight:"800",color:gText}}>Home</Text>
-                {gLine(f.time,15,gText)}
-              </View>
-            ) : null}
-            <View
-              style={{
-                minHeight: heroHeight,
-                justifyContent: "flex-end",
-                gap: short ? 4 : 12,
-                paddingBottom: short ? 0 : 12,
-                paddingLeft: 6,
-              }}
-            >
-              <View
-                style={{
-                  alignSelf: "flex-start",
-                  borderRadius: 9,
-                  backgroundColor: "#150F0E99",
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                }}
-              >
-                {gLine(
-                  f.favorite && f.favorites
-                    ? f.favorites.label
-                    : listing.live
-                      ? "Live"
-                      : "TV",
-                  16,
-                  gText,
-                )}
-              </View>
-              {title ? (
-                <Text
-                  style={{
-                    color: gText,
-                    fontSize: short ? 26 : wide ? Math.min(74, width * 0.046) : 32,
-                    fontWeight: "900",
-                    numberOfLines: 2,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {title}
-                </Text>
-              ) : null}
-              {gLine(
-                gJoin([
-                  listing.title ? current?.channel || "" : "",
-                  listing.timeSpan,
-                  f.favorite && listing.live ? "Live" : "",
-                ]),
-                16,
-                gText,
-              )}
-              {!short && listing.title && f.description ? (
-                <Text
-                  style={{
-                    maxWidth: 620,
-                    color: "#EEE9E9",
-                    fontSize: 16,
-                    numberOfLines: 3,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {f.description}
-                </Text>
-              ) : null}
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  gap: 7,
-                  paddingTop: 8,
-                }}
-              >
-                {current?.select ? (
-                  <View
-                    testID="uhf-home-primary"
-                    accessible
-                    role="button"
-                    accessibilityLabel={
-                      current.live ? "Watch live" : "Open program"
-                    }
-                    onPress={current.select}
-                    onContextMenu={current.menu}
-                    onLongPress={current.menu}
-                    hoverStyle={{ opacity: 0.82 }}
-                    style={{
-                      backgroundColor: browsingMenu ? "#FFFFFF26" : "#F03255",
-                      borderRadius: 32,
-                      height: wide ? 56 : 46,
-                      width: wide ? 220 : 154,
-                      justifyContent: "center",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: gText,
-                        fontSize: wide ? 20 : 16,
-                        fontWeight: "700",
-                      }}
-                    >
-                      {current.live ? "▶   Watch live" : "More info"}
-                    </Text>
-                  </View>
-                ) : null}
-                {gStep("uhf-guide-preview", "Open player", f.preview.open)}
-                {gStep("uhf-home-guide", "TV Guide", openGuide)}
-
-                {gStep(
-                  "uhf-home-menu",
-                  "•••",
-                  current?.menu,
-                  "Channel options",
-                )}
-
-              </View>
-            </View>
-            <View
-              style={{
-                alignSelf: "center",
-                flexDirection: "row",
-                backgroundColor: "#00000080",
-                borderRadius: 12,
-                gap: 8,
-                padding: 7,
-              }}
-            >
-              {f.rows.map((row) => (
-                <View
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 4,
-                    backgroundColor: row.focused ? gText : "#FFFFFF60",
-                  }}
-                />
-              ))}
-            </View>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                paddingRight: wide ? 30 : 0,
-                gap: 6,
-              }}
-            >
-              <View accessible role="button" accessibilityLabel={f.groups.label || "Channels"}
-                onPress={f.groups.run} hoverStyle={{opacity:0.76}}
-                style={{ flex: 1, minWidth: 0, minHeight:44, justifyContent:"center" }}>
-                {gLine(f.groups.label || "Channels", wide ? 22 : 17, "#D6D1D1")}
-              </View>
-              {gStep("uhf-home-prev", "‹", f.rowsUp, "Previous channels")}
-              {gStep("uhf-home-next", "›", f.rowsDown, "More channels")}
-              {gStep(
-                "uhf-guide-groups",
-                "View all",
-                f.groups.run,
-                "Channel groups",
-              )}
-            </View>
-            <Scroll
-              horizontal
-              style={{ height: cardWidth * 0.48 + 80 }}
-              contentStyle={{ flexDirection: "row", gap: 16 }}
-            >
-              {f.rows.map((row, n) => {
-                const item = gListing(row);
-                const focus = gReveal(row.focused && !browsingMenu);
-                return (
-                  <View
-                    testID={"uhf-guide-" + n}
-                    accessible
-                    role={row.select ? "button" : undefined}
-                    accessibilityLabel={
-                      gJoin([row.channel, item.title, item.timeSpan]) ||
-                      "Unavailable"
-                    }
-                    onPress={row.select}
-                    onContextMenu={row.menu}
-                    onLongPress={row.menu}
-                    hoverStyle={{ borderColor: "#FFFFFFBB" }}
-                    ref={focus.ref}
-                    onLayout={focus.onLayout}
-                    style={{
-                      width: cardWidth + 6,
-                      borderRadius: 15,
-                      borderWidth: 3,
-                      borderColor:
-                        row.focused && !browsingMenu ? gText : "transparent",
-                      backgroundColor:
-                        row.focused && !browsingMenu ? gText : "#242326",
-                      overflow: "hidden",
-                    }}
-                  >
-                    {gTile(row, cardWidth, cardWidth * 0.48)}
-                    <View
-                      testID={row.focused ? "uhf-home-focus" : undefined}
-                      style={{ padding: 9, gap: 2 }}
-                    >
-                      {gLine(
-                        row.state === "unavailable"
-                          ? "Unavailable"
-                          : item.title || row.channel,
-                        15,
-                        row.focused && !browsingMenu ? gInk : gText,
-                      )}
-                      {gLine(
-                        item.title ? row.channel : "",
-                        13,
-                        row.focused && !browsingMenu ? "#464446" : gMuted,
-                      )}
-                    </View>
-                  </View>
-                );
-              })}
-            </Scroll>
-            {current?.next.title
-              ? gLine(
-                  gJoin(["Next", current.next.timeSpan, current.next.title]),
-                  16,
-                  gText,
-                )
-              : null}
-          </View>
-        </View>
-      </Scroll>
-      {!wide && nav.length ? (
-        <Scroll horizontal scrollbar={false} testID="uhf-home-tabs"
-          style={{height:76,flexShrink:0,backgroundColor:"#141417F5",borderTopWidth:1,borderColor:"#FFFFFF1F"}}
-          contentStyle={{paddingHorizontal:10,paddingVertical:8,gap:4,flexDirection:"row"}}>
-          {compactTab("uhf-home-reset","Home","⌂",f.home,false,!browsingMenu)}
-          {nav.map((item,n)=>{
-            const tab = compactTab("uhf-home-nav-"+n,item.label,
-              <Image src={item.icon} style={{width:21,height:21,tintColor:f.destinationFocus===n+1?gInk:gText}}/>,
-              item.selected ? openGuide : item.run, f.destinationFocus===n+1);
-            return n===0 && list ? (
-              <View style={{flexDirection:"row",gap:4}}>
-                {tab}
-                {compactTab(listID,list.label,f.favorites?.run?"♥":"☷",list.run,!!f.listFocus)}
-              </View>
-            ) : tab;
-          })}
-          {f.addPlaylist ? compactTab("uhf-add-playlist",f.addPlaylist.label || "Add playlist",
-            "＋",f.addPlaylist.run,!!f.addPlaylist.focused) : null}
-        </Scroll>
-      ) : null}
-    </View>
-  );
+  return f.timeline || !f.rows.length || (!f.covered && !f.switchPage)
+    ? renderSchedule(f)
+    : mountedHome(() => f);
 }
 
 // Each schedule row has a single host-owned selection and an independent menu.
@@ -2764,7 +2338,7 @@ type RowId = string | undefined;
 
 type Place = {view: number; offer: number; index: number; row: GuideItem};
 
-function liveBands(read: LiveGuide, wide: boolean) {
+function liveBands(read: LiveGuide, wide: boolean, theme: TimelineTheme, drift: () => number) {
   const logo = tileLogo(read);
   const assign = recycledKeys();
   let serial = 0;
@@ -2777,23 +2351,21 @@ function liveBands(read: LiveGuide, wide: boolean) {
     }));
     return frame.rows.map((row,index) => ({view:views[index]!,offer,index,row}));
   });
-  // Touch owns its offset until keys resume, even if the focused row stays
-  // the same. Desktop wheel steps still follow focus without keyboard input.
-  const native = platform.idiom === "phone" || platform.idiom === "pad";
-  const cursor = computed(() => native && !read().keys ? undefined : read().time);
-  return <Each of={places()} key={(p: Place)=>p.view}>{p=>liveRow(p,wide,cursor,logo)}</Each>;
+  // A finger moves the rows itself (createGlide). Elsewhere every step, wheel
+  // steps included, keeps the focused row in view.
+  const native = byTouch();
+  const time = computed(() => read().time || "");
+  const cursor = computed(() => native ? undefined : read().time);
+  return <Each of={places()} key={(p: Place)=>p.view}>{p=>liveRow(p,wide,cursor,time,theme,drift,logo)}</Each>;
 }
 
-function liveRow(place: () => Place, wide: boolean, cursor: () => string | undefined, logo?: MountedLogo) {
-  const height = wide ? 64 : 72;
-  const width = wide ? channelWidth : 82;
+function liveRow(place: () => Place, wide: boolean, cursor: () => string | undefined,
+                 time: () => string, theme: TimelineTheme, drift: () => number, logo?: MountedLogo) {
+  const height = rowHeight(wide);
+  const width = stationWidth(wide);
   const row = () => place().row;
   const focused = computed(() => !!row()?.focused);
   const hasMenu = computed(() => !!row()?.menu);
-  const listing = () => gListing(row());
-  const next = () => row()?.next;
-  const nextTitle = computed(() => next()?.title || "");
-  const muted = () => focused() ? "#51515D" : "#C1C1CF";
   let node: ViewRef | null = null;
   let laidOut = false;
   const reveal = () => {
@@ -2806,21 +2378,12 @@ function liveRow(place: () => Place, wide: boolean, cursor: () => string | undef
     <View testID={"uhf-guide-"+place().index} style={{flex:1,minWidth:0,height}}>
       <View accessibilityElementsHidden style={{flex:1,flexDirection:"row",alignItems:"center",gap:columnGap,pointerEvents:"none"}}>
         {liveTile(row,width,height,logo)}
-        <View style={{flex:1,minWidth:0,height,paddingHorizontal:12,justifyContent:"center",gap:2,borderRadius:10,overflow:"hidden",backgroundColor:focused()?gText:"#252530"}}>
-          <Text style={{fontSize:12,color:muted(),numberOfLines:1,textOverflow:"ellipsis"}}>
-            {gJoin([listing().live?"LIVE":"",listing().timeSpan,listing().title?row()?.channel:""]) || " "}
-          </Text>
-          <Text style={{fontSize:wide?18:16,color:focused()?gInk:gText,numberOfLines:1,textOverflow:"ellipsis"}}>
-            {listing().title || row()?.channel || "Unavailable"}
-          </Text>
-          {!wide ? <Text style={{fontSize:13,color:muted(),numberOfLines:1,textOverflow:"ellipsis"}}>
-            {next()?.title || next()?.timeSpan ? "Next  ·  "+gJoin([next()?.title,next()?.timeSpan]) : " "}
-          </Text> : null}
+        <View testID={focused() ? "uhf-guide-focus" : undefined} style={{flex:1,minWidth:0,height,overflow:"hidden",borderRadius:10,
+          backgroundColor:"#17171E",borderWidth:2,borderColor:focused()?gText:"transparent"}}>
+          <View style={{flex:1,left:drift()}}>
+            <TimelineRow theme={theme} time={time} compact={() => !wide} row={row} testID={"uhf-airtime-"+place().index} />
+          </View>
         </View>
-        {wide ? <View style={{flex:1,minWidth:0,height,paddingHorizontal:12,justifyContent:"center",gap:2,borderRadius:10,overflow:"hidden",backgroundColor:"#1D1D26"}}>
-          <Text style={{fontSize:12,color:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>{next()?.timeSpan || " "}</Text>
-          <Text style={{fontSize:17,color:nextTitle()?gText:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>{nextTitle() || "—"}</Text>
-        </View> : null}
       </View>
       <Each of={[place()]} key={(p: Place)=>p.offer}>{p=>rowTarget(p().row,height)}</Each>
     </View>
@@ -2882,7 +2445,7 @@ export function mountedGuide(live: LiveGuide) {
     const f = read();
     if (!f.timeline || !f.rows.length || f.emptyMessage || f.columnsWidth) return "";
     // Each already reconciles a shorter or longer nonempty window.
-    return [windowSize().width>=740,windowSize().height<590].join("/");
+    return [windowSize().width>=740,windowSize().height<590,besidePicture(pictureSlot(f))].join("/");
   });
   // Whatever changes Home's frame, or withdraws TV Guide, mounts a new button.
   const home = computed(() => {
@@ -3027,36 +2590,189 @@ function scheduleTools(read: LiveGuide, wide: boolean) {
   return (
         <Scroll horizontal style={{height:50,flexShrink:0}}
           contentStyle={{flexDirection:"row",alignItems:"center",gap:7}}>
-          {pill("uhf-home-open", "‹  Home", () => { const f: Routed = read(); return f.home && (f.pageRoute ?? f.home); }, "Home", true)}
           {livePill({ keys, id: "uhf-guide-groups", label: () => (read().groups.label || "Channels") + "  ▾",
             run: () => read().groups.run })}
           {liveControl(keys, "uhf-schedule-favorites", () => read().favorites, "Favorites", true)}
           {liveControl(keys, "uhf-schedule-all", () => read().allChannels, "All channels", true)}
           {pill("uhf-guide-preview", wide ? "▶   Player" : "▶", () => read().preview.open, "Player", true)}
           {livePill({ keys, id: "uhf-guide-now", label: () => "Now", run: () => read().now.run, state: () => read().now })}
-          {pill("uhf-guide-earlier", "‹", () => read().earlier, "Earlier")}
-          {pill("uhf-guide-later", "›", () => read().later, "Later")}
           {wide ? liveControl(keys, "uhf-guide-menu", () => read().menu, "Options")
             : livePill({ keys, id: "uhf-guide-menu", label: () => "•••", run: () => read().menu.run,
                 name: () => read().menu.label || "Options", step: true })}
-          {pill("uhf-guide-rows-up", "↑", () => read().rowsUp, "Previous channels")}
-          {pill("uhf-guide-rows-down", "↓", () => read().rowsDown, "More channels")}
         </Scroll>
   );
 }
 
-// A clamped Scroll end has no direction or cancellation flag. Only a
-// deliberate press on the current offer may change the channel window.
-function touchPages(read: () => Guide) {
-  if (platform.idiom !== "phone" && platform.idiom !== "pad") return null;
-  const buttons = (f: Guide) => {
-    if (f.covered || behindDrawer(f) || !f.rows.length || !(f.rowsUp || f.rowsDown)) return null;
-    return <View style={{flexDirection:"row",justifyContent:"center",gap:10,flexShrink:0}}>
-      {gStep("uhf-page-up","↑ Previous",f.rowsUp,"Previous channel page")}
-      {gStep("uhf-page-down","↓ Next",f.rowsDown,"Next channel page")}
-    </View>;
+const byTouch = () => platform.idiom === "phone" || platform.idiom === "pad";
+
+// Patina sends nine rows around the focus and moves that window, or the time,
+// one command at a time. Under a finger both follow the drag point by point:
+// `along` scrolls the rows, `drift` slides the timeline. When the window moves,
+// the offset moves with the same channels, found by key and never by position.
+// A drag only looks. Each frame gives at most one command, always its own.
+const middle = 4;
+function createGlide(read: LiveGuide, axis: "x" | "y", pitch: () => number, halfHour?: () => number) {
+  const along = signal(0);
+  const drift = signal(0);
+  const gliding = signal(false);
+  let view = 0;
+  let placed = false;
+  let dragging: "rows" | "time" | "unset" | undefined;
+  let from = { x: 0, y: 0 };
+  let sent: Guide | undefined;
+  let seen = untracked(read);
+  let coast = 0;
+  let movedAt = 0;
+  // Past halfway, so what remains after a step cannot ask for the step back.
+  const turn = () => (halfHour?.() ?? 0) * 0.6;
+  const name = (row?: GuideItem) => row?.rowKey ?? row?.channel;
+  const focusAt = (f: Guide) => f.rows.findIndex((row) => row.focused);
+  const open = (f: Guide) => !f.covered && !f.columnsOpen && f.rows.length > 0 && !f.emptyMessage;
+
+  // The window sits against an end of the list unless the focus is mid-window.
+  function bound(f: Guide, want: number) {
+    const most = Math.max(0, f.rows.length * pitch() - view);
+    const at = focusAt(f);
+    const low = at < middle || !f.rowUp ? 0 : -view;
+    const high = f.rows.length - 1 - at < middle || !f.rowDown ? most : most + view;
+    return Math.max(low, Math.min(high, want));
+  }
+  function reveal(f: Guide) {
+    const at = focusAt(f);
+    if (at < 0 || !view) return;
+    const top = at * pitch();
+    along.set(Math.max(0, Math.min(top, Math.max(along(), top + pitch() - view))));
+  }
+  function shifted(before: Guide, after: Guide) {
+    for (let i = 0; i < before.rows.length; i++) {
+      const j = after.rows.findIndex((row) => name(row) === name(before.rows[i]!));
+      if (j >= 0) return j - i;
+    }
+  }
+  function steer(f: Guide) {
+    if (!open(f) || sent === f) return;
+    if (turn() && Math.abs(drift()) >= turn()) {
+      const run = drift() < 0 ? f.later : f.earlier;
+      if (!run) return drift.set(0);
+      sent = f;
+      return run();
+    }
+    if (dragging !== "rows" && !gliding()) return;
+    const at = focusAt(f);
+    const centre = along() + Math.min(view, f.rows.length * pitch()) / 2;
+    const steps = Math.max(0, Math.min(f.rows.length - 1, Math.floor(centre / pitch()))) - at;
+    const run = steps > 0 ? f.rowDown : f.rowUp;
+    if (at < 0 || !steps || !run) return;
+    sent = f;
+    if (f.wheelRows) f.wheelRows(steps);
+    else run();
+  }
+  function stop() {
+    if (coast) cancelAnimationFrame(coast);
+    coast = 0;
+    if (gliding()) gliding.set(false);
+  }
+  function release(speed = 0) {
+    const rows = dragging === "rows";
+    dragging = undefined;
+    if (Math.abs(drift()) < turn() || !turn()) drift.set(0);
+    if (!rows || Math.abs(speed) < 80) return;
+    let last = 0;
+    gliding.set(true);
+    const step = (now: number) => {
+      const elapsed = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+      last = now;
+      const f = read();
+      const want = bound(f, along() - speed * elapsed);
+      speed *= Math.exp(-3 * elapsed);
+      if (!open(f) || want === along() || Math.abs(speed) < 40) return stop();
+      along.set(want);
+      steer(f);
+      coast = requestAnimationFrame(step);
+    };
+    coast = requestAnimationFrame(step);
+  }
+  effect(() => {
+    const f = read();
+    untracked(() => {
+      const before = seen;
+      if (f === before) return;
+      seen = f;
+      const moved = shifted(before, f);
+      if (!open(f)) { stop(); dragging = undefined; drift.set(0); return; }
+      if (moved === undefined) { stop(); along.set(0); reveal(f); }
+      else along.set(bound(f, along() + moved * pitch()));
+      if (sent === before && drift() && f.time !== before.time)
+        drift.set(drift() + (drift() < 0 ? 1 : -1) * (halfHour?.() ?? 0));
+      // Another control or a screen reader moved the focus: show where it went.
+      if (sent !== before && !dragging && !gliding() && name(before.rows[focusAt(before)]) !== name(f.rows[focusAt(f)])) {
+        along.set(Math.max(0, Math.min(along(), f.rows.length * pitch() - view)));
+        reveal(f);
+      }
+      if (f.keys && !dragging) { stop(); drift.set(0); reveal(f); return; }
+      if (!dragging && Math.abs(drift()) < turn()) drift.set(0);
+      steer(f);
+    });
+  });
+  cleanup(stop);
+  const pan = PanResponder.create({
+    onPanResponderGrant: () => { stop(); sent = undefined; dragging = axis === "x" ? "rows" : "unset"; from = { x: 0, y: 0 }; },
+    onPanResponderMove: (e, g) => {
+      const f = read();
+      movedAt = e.nativeEvent.timestamp;
+      if (!dragging || !open(f)) return;
+      if (!g.dx && !g.dy) return;
+      if (dragging === "unset") dragging = halfHour && Math.abs(g.dx) > Math.abs(g.dy) ? "time" : "rows";
+      const x = g.dx - from.x, y = g.dy - from.y;
+      from = { x: g.dx, y: g.dy };
+      if (dragging === "time") drift.set(drift() + x);
+      else along.set(bound(f, along() - (axis === "x" ? x : y)));
+      steer(f);
+    },
+    // The speed is that of the last move. A finger that rested first throws nothing.
+    onPanResponderRelease: (e, g) =>
+      release(e.nativeEvent.timestamp - movedAt > 80 ? 0 : axis === "x" ? g.vx : g.vy),
+    onPanResponderTerminate: () => release(),
+  });
+  return {
+    along, drift, gliding, stop, pan: pan.panHandlers,
+    measure(size: number) {
+      view = size;
+      const f = untracked(read);
+      untracked(() => { if (placed) along.set(bound(f, along())); else reveal(f); });
+      placed = true;
+    },
   };
-  return <Each of={[read()]} key={f=>f}>{item=>buttons(item())}</Each>;
+}
+type Glide = ReturnType<typeof createGlide>;
+
+// A finger landing on moving rows stops them. It must not also press one.
+function glideStopper(glide: Glide) {
+  return () => glide.gliding() ? <View accessible={false} onTouchStart={glide.stop} onPress={() => {}} style={mFill} /> : null;
+}
+
+// Beside the cards a sideways wheel looks along the shelf. Up and down still
+// scroll the page, because a listener around a Scroll only observes.
+function shelfWheel(read: LiveGuide) {
+  let carry = 0;
+  let last = 0;
+  return (e: WheelEvent) => {
+    const { x, y } = e.delta;
+    const f = read();
+    if (e.modifiers.control || e.modifiers.platform || !(e.modifiers.shift || Math.abs(x) > Math.abs(y))) return;
+    const distance = Math.abs(x) >= Math.abs(y) ? x : y;
+    if (!Number.isFinite(distance) || f.covered || f.columnsOpen) return;
+    const now = Date.now();
+    if (now - last > 220 || carry * distance < 0) carry = 0;
+    last = now;
+    const total = carry + distance / (e.deltaMode === "lines" ? 1 : 60);
+    const steps = Math.max(-9, Math.min(9, Math.trunc(total)));
+    carry = total - Math.trunc(total);
+    const run = steps > 0 ? f.rowDown : f.rowUp;
+    if (!steps || !run) return;
+    if (f.wheelRows) f.wheelRows(steps);
+    else run();
+  };
 }
 
 function renderSchedule(f: Guide, live?: LiveGuide) {
@@ -3115,53 +2831,63 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
       </View>
     );
   }
-  const input = createGuideInput(read);
+  const slot = readSlot(read);
+  const beside = untracked(() => besidePicture(slot()));
   const playing = computed(() => read().preview.playing);
-  const bands = live ? liveBands(read,wide) : f.rows.map((row,index) => gRow(row,index,wide));
+  const theme = timelineTheme(wide);
+  const touch = byTouch();
+  const track = signal(0);
+  const pitch = rowHeight(wide) + rowGap;
+  const glide = touch ? createGlide(read, "y", () => pitch, () => track() / (wide ? 3 : 2)) : undefined;
+  const drift = () => glide?.drift() ?? 0;
+  const input = createGuideInput(read);
+  const bands = liveBands(read, wide, theme, drift);
+  const back = () => { const f: Routed = read(); return f.home && (f.pageRoute ?? f.home); };
+  const canGoBack = computed(() => !!back());
+  const notes = <>
+    {f.emptyMessage ? (
+      <Text style={{ fontSize: 17, color: gText, lineHeight: 24 }}>{f.emptyMessage}</Text>
+    ) : null}
+    {!f.rows.length && f.addPlaylist ? gControl("uhf-add-playlist", f.addPlaylist, "Add playlist") : null}
+    {gControl("uhf-guide-empty-action", f.emptyAction, "Open")}
+  </>;
+  const about = <>
+    {gSummary(read, wide, beside)}
+    {scheduleTools(read, wide)}
+  </>;
   return (
-    <View
-      testID="uhf-guide"
-      style={{
-        flex: 1,
-        minHeight: 0,
-        flexDirection: "row",
-        backgroundColor: playing() ? "#090910DF" : "#101015",
-      }}
-    >
-      {f.columnsWidth > 0 ? (
-        <View
-          style={{
-            width: f.columnsWidth,
-            flexShrink: 0,
-            backgroundColor: "#18181FEE",
-            pointerEvents: "none",
-            padding: 16,
-            gap: 6,
-          }}
-        >
-          {f.columnsWidth > 144 ? gLine("Channel groups", 20, gText) : null}
-          {f.columnsWidth > 144 ? gLine(f.groups.label, 15) : null}
-        </View>
-      ) : null}
-      {scheduleNav(read,wide)}
-      <View style={{flex:1,minWidth:0,paddingHorizontal:wide?22:10,gap:8}}>
-        {gSummary(read,wide)}
-        {scheduleTools(read,wide)}
-        {f.rows.length ? gHeading(read,wide) : null}
-        <Scroll scrollable={input.scrollable()} style={{flex:1,minHeight:0}} contentStyle={{gap:6,paddingBottom:14}}>
-          <View onWheel={input.wheel()} style={{gap:6,flexShrink:0}}>{bands}</View>
-          {touchPages(read)}
-        {f.emptyMessage ? (
-          <Text style={{ fontSize: 17, color: gText, lineHeight: 24 }}>
-            {f.emptyMessage}
-          </Text>
-        ) : null}
-        {!f.rows.length && f.addPlaylist
-          ? gControl("uhf-add-playlist", f.addPlaylist, "Add playlist")
-          : null}
-        {gControl("uhf-guide-empty-action", f.emptyAction, "Open")}
-        </Scroll>
+    <View testID="uhf-guide" style={{ flex: 1, minHeight: 0 }}>
+      {aroundPicture(slot, playing, "#101015", "#090910DF")}
+      <View style={{minHeight:slotBottom(slot()),flexShrink:0,flexDirection:"row"}}>
+        <View style={{width:slot().x+slot().width}} />
+        {beside ? <View style={{flex:1,minWidth:0,paddingTop:12,paddingHorizontal:wide?22:10,gap:8}}>{about}</View> : null}
       </View>
+      {beside ? null : <View style={{paddingHorizontal:10,gap:8,flexShrink:0}}>{about}</View>}
+      <View style={{flex:1,minHeight:0,flexDirection:"row"}}>
+        {f.columnsWidth > 0 ? <View style={{width:f.columnsWidth,flexShrink:0,pointerEvents:"none"}} /> : null}
+        {scheduleNav(read,wide)}
+        <View style={{flex:1,minWidth:0,paddingHorizontal:wide?22:10,gap:8}}>
+          {f.rows.length ? gHeading(read, wide, theme, drift, (size) => track.set(size)) : null}
+          {glide && f.rows.length ? (
+            <View testID="uhf-rows" {...glide.pan} panActivation={{}} onLayout={(e) => glide.measure(e.bounds.size.height)}
+              style={{flex:1,minHeight:0,overflow:"hidden"}}>
+              <View style={{gap:rowGap,flexShrink:0,top:-glide.along()}}>{bands}</View>
+              {glideStopper(glide)}
+            </View>
+          ) : (
+            <Scroll testID="uhf-rows" scrollable={input.scrollable()} style={{flex:1,minHeight:0}} contentStyle={{gap:rowGap,paddingBottom:14}}>
+              <View onWheel={input.wheel()} style={{gap:rowGap,flexShrink:0}}>{bands}</View>
+              {notes}
+            </Scroll>
+          )}
+        </View>
+      </View>
+      {pictureButton(read, slot)}
+      {() => canGoBack() ? <View style={{position:"absolute",left:backLeft,top:backTop,width:backSize,height:backSize,
+        borderRadius:backSize/2,backgroundColor:"#19191CE0",alignItems:"center",justifyContent:"center"}}>
+        <Text accessibilityElementsHidden style={{color:gText,fontSize:30,lineHeight:34,fontWeight:"600"}}>‹</Text>
+        {offerHit("uhf-home-open", back, () => "Back", backSize / 2)}
+      </View> : null}
     </View>
   );
 }

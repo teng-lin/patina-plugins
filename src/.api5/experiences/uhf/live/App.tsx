@@ -1,0 +1,156 @@
+// A synthetic host with a long lineup. It windows nine rows around the focus
+// and steps time as Patina does, and draws a stand-in for the video plane under
+// the design. Generated names only. Nothing here tunes.
+import { computed, mount, signal, Text, View, windowSize } from "nsh";
+import type { Browse, Command, Control, Detail, Guide, Recordings } from "patina-sdk";
+import * as Plugin from "./Plugin";
+
+const TOTAL = 60;
+const PAGE = 9;
+const NAMES = ["Amber", "Birch", "Cobalt", "Dune", "Ember", "Fjord", "Grove", "Haven", "Islet", "Juniper"];
+const SHOWS = ["Harbor Report", "Night Match", "Garden Hour", "The Crossing", "Late Bulletin", "Quiet Rivers"];
+const RAIL = ["Live TV", "Sports", "Movies", "Shows", "Recordings", "Search"];
+const icon = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><circle cx='10' cy='10' r='7'/></svg>";
+const theme = { accent: "#a7d8ff", background: "#172331", text: "#ffffff", muted: "#b0b8c0" };
+
+const focus = signal(20);
+const cursor = signal(19 * 60 + 10);
+const page = signal<"home" | "guide" | "movies" | "movie" | "recordings">("guide");
+const playing = signal(true);
+const keys = signal(false);
+const covered = signal(false);
+const corner = signal(true);
+const paint = signal(0);
+const journal = signal<readonly string[]>([]);
+const note = (text: string) => journal.set([...journal(), text]);
+const control = (label: string, run?: Command, more: Partial<Control> = {}): Control =>
+  ({ label, run, focused: false, selected: false, destructive: false, ...more });
+const clock = (minute: number) => {
+  const m = ((minute % 1440) + 1440) % 1440;
+  return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+};
+
+// Each channel runs back-to-back programmes of its own length.
+function airing(channel: number, minute: number) {
+  const length = [30, 45, 60, 90][channel % 4];
+  const n = Math.floor(minute / length);
+  const start = n * length;
+  return { title: SHOWS[(channel + n) % SHOWS.length] + " " + (n % 10), start, end: start + length };
+}
+
+// The header geometry Patina gives a guide with a preview.
+function previewRect() {
+  const { width, height } = windowSize();
+  if (!corner()) return { x: 0, y: 0, width, height };
+  if (width < 600) {
+    const w = width - 24;
+    return { x: 12, y: 12, width: w, height: Math.round(w * 9 / 16) };
+  }
+  const h = Math.min(Math.round(height * 0.33) - 24, Math.round(width * 0.32 * 9 / 16));
+  return { x: 12, y: 12, width: Math.round(h * 16 / 9), height: h };
+}
+
+let latest: object | undefined;
+const read = computed((): Guide => {
+  paint();
+  const at = focus(), now = cursor(), hidden = covered();
+  const mine = {};
+  latest = mine;
+  // As in Patina, a command works only while its own frame is the current one.
+  const offer = (name: string, run: () => void): Command | undefined => hidden ? undefined : () => {
+    if (latest !== mine) return note("STALE " + name);
+    note(name);
+    run();
+  };
+  const move = (steps: number) => focus.set(Math.max(0, Math.min(TOTAL - 1, at + steps)));
+  const first = Math.min(Math.max(0, at - Math.floor(PAGE / 2)), TOTAL - PAGE);
+  const rows = Array.from({ length: PAGE }, (_, i) => {
+    const id = first + i;
+    const on = airing(id, now), next = airing(id, on.end);
+    const span = (p: typeof on) => clock(p.start) + "–" + clock(p.end);
+    return {
+      rowKey: "k" + id, channel: NAMES[id % 10] + " " + id, title: on.title, timeSpan: span(on), state: "title",
+      live: true, focused: id === at, playing: playing() && id === 20,
+      startOffsetMinutes: on.start - now, endOffsetMinutes: on.end - now,
+      next: { title: next.title, timeSpan: span(next), startOffsetMinutes: next.start - now, endOffsetMinutes: next.end - now },
+      select: offer("select " + id, () => {}), menu: offer("menu " + id, () => {}),
+    };
+  });
+  const focused = rows.find(row => row.focused)!;
+  const home = page() === "home";
+  return {
+    kind: "guide", theme, compact: !home, timeline: !home, rows, keys: keys(), time: clock(now),
+    channel: focused.channel, title: focused.title, timeSpan: focused.timeSpan, next: focused.next,
+    description: "Generated description of the focused programme.", source: "", state: "ready",
+    emptyMessage: "", emptyAction: control(""), menu: control("Options", offer("menu", () => {})),
+    now: control("Now", offer("now", () => cursor.set(19 * 60 + 10))),
+    groups: control("Generated channels", offer("groups", () => {})),
+    covered: hidden, columnsOpen: false, columnsWidth: 0,
+    navigation: hidden ? undefined : RAIL.map((label, n) => ({ label, icon, selected: n === 0, run: offer("open " + label, () => {})! })),
+    switchPage: offer(home ? "guide" : "home", () => page.set(home ? "guide" : "home")),
+    home: offer("home", () => page.set("home")),
+    preview: { ...previewRect(), playing: playing(), focused: false, open: playing() ? offer("player", () => {}) : undefined },
+    rowUp: at > 0 ? offer("rows -1", () => move(-1)) : undefined,
+    rowDown: at < TOTAL - 1 ? offer("rows 1", () => move(1)) : undefined,
+    wheelRows: hidden ? undefined : (steps: number) => offer("rows " + steps, () => move(steps))?.(),
+    rowsUp: at > 0 ? offer("page -1", () => move(-PAGE)) : undefined,
+    rowsDown: at < TOTAL - 1 ? offer("page 1", () => move(PAGE)) : undefined,
+    earlier: offer("time -30", () => cursor.set(now - 30)),
+    later: offer("time 30", () => cursor.set(now + 30)),
+  };
+});
+
+const films = (): Browse => ({
+  kind: "movies", page: "browse", theme, columns: 3, hasMore: true, offset: 0, total: 40,
+  cards: ["Quince", "Rhubarb", "Saffron", "Tamarind", "Umbra", "Vetiver"].map((title, i) => ({
+    title, isSeries: false, focused: i === 0, completed: false, select: () => note("film " + title),
+  })),
+  close: control("Close", () => note("close")), tabs: [control("Movies", undefined, { selected: true }), control("Shows", () => {})],
+  tools: [control("Search", () => {})], source: control("All playlists", () => {}), category: control("Comedy", () => {}),
+  heroTitle: "Quince", heroMetadata: "Film", status: "", searchVisible: false, loading: false, empty: false, emptyText: "",
+  emptyAction: control(""), retry: control(""), loadMore: control(""), nextPage: () => note("films next"),
+} as Browse);
+const film = (): Detail => ({
+  kind: "movies", page: "detail", theme, title: "Quince", metadata: "2021", plot: "A generated plot.", close: control("‹", () => note("close")),
+  actions: [control("Play", () => note("play"), { focused: true })], status: "", statusKind: "", focusArea: "actions",
+  completed: false, positionSecs: null, durationSecs: null, seasons: [], episodes: [],
+});
+const library = (): Recordings => ({
+  kind: "recordings", theme, active: 0, offset: 0, total: 1, title: "Recordings", close: control("Close", () => note("close")),
+  items: [{ title: "Generated Evening News", channelName: "Amber 0", statusKind: "completed", statusLabel: "Saved", dateLabel: "Yesterday",
+    timeSpan: "18:00–18:30", durationSecs: 1800, capturedMib: 200, reason: "", focused: true, busy: false, playing: false, select: () => note("play") }],
+  status: "", error: "", emptyMessage: "", requirements: "", focusedTitle: "", focusedStatus: "", actions: [],
+} as Recordings);
+
+const SCENES: Record<string, () => void> = {
+  home: () => page.set("home"), guide: () => page.set("guide"), movies: () => page.set("movies"), movie: () => page.set("movie"),
+  recordings: () => page.set("recordings"), idle: () => playing.set(false), full: () => corner.set(false),
+  first: () => focus.set(0), last: () => focus.set(TOTAL - 1), paint: () => paint.set(paint() + 1),
+  keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
+  twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
+  cover: () => covered.set(!covered()),
+};
+
+function Live() {
+  const surface = computed(() => page() === "movies" || page() === "movie" || page() === "recordings" ? page() : "guide");
+  return <View style={{ flex: 1, backgroundColor: "#141C21" }}>
+    {() => { const r = previewRect(); return playing() ? <View testID="video" style={{ position: "absolute", left: r.x, top: r.y,
+      width: r.width, height: r.height, backgroundImage: "linear-gradient(to bottom right, #1F7A3A 0%, #E0B021 100%)",
+      alignItems: "center", justifyContent: "center" }}>
+      <Text style={{ fontSize: 26, fontWeight: "700", color: "#FFFFFF" }}>VIDEO</Text></View> : null; }}
+    <View testID="design" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+      <Each of={[surface()]}>{(item) => {
+        const name = item();
+        return name === "guide" ? Plugin.mountedGuide(read)
+          : name === "movies" ? Plugin.views.movies(films())
+          : name === "movie" ? Plugin.views.movies(film()) : Plugin.views.recordings(library());
+      }}</Each>
+    </View>
+    <View style={{ position: "absolute", top: 0, left: 0, height: 2, flexDirection: "row" }}>
+      {Object.keys(SCENES).map(name => <View testID={"set-" + name} onPress={SCENES[name]} style={{ width: 2, height: 2 }} />)}
+    </View>
+    <Text style={{ position: "absolute", bottom: 0, left: 0, fontSize: 1, opacity: 0 }}>{() => "journal:" + journal().join("|")}</Text>
+    <Text style={{ position: "absolute", bottom: 0, left: 0, fontSize: 1, opacity: 0 }}>{() => "focus:" + focus() + " at " + clock(cursor())}</Text>
+  </View>;
+}
+mount(Live);

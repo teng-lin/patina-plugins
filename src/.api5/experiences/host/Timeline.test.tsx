@@ -15,7 +15,7 @@ test("shrinking and reordering keeps visual slots and replaces row offers", asyn
     return;
   }
   await app.press("id:count");
-  expect(app.texts()).toContain("mounts 10"); // Summary and nine rows.
+  expect(app.texts()).toContain("mounts 9"); // One logo for each row.
   await app.press("id:short");
   const target = app.accessibility("id:DESIGN-guide-0");
   expect(target?.children.some(node => node.disabled && node.name.startsWith("Station 8,"))).toBe(true);
@@ -24,12 +24,12 @@ test("shrinking and reordering keeps visual slots and replaces row offers", asyn
   await app.press("role:button[/^Station 7,/]");
   expect(app.texts()).toContain("select short 7");
   await app.press("id:count");
-  expect(app.texts()).toContain("mounts 10");
+  expect(app.texts()).toContain("mounts 9");
   await app.press("id:last");
   await app.press("id:DESIGN-guide-8-menu");
   expect(app.texts()).toContain("menu last 8");
   await app.press("id:count");
-  expect(app.texts()).toContain("mounts 11");
+  expect(app.texts()).toContain("mounts 10");
 });
 
 test("desktop follows keyless movement", async () => {
@@ -41,7 +41,12 @@ test("desktop follows keyless movement", async () => {
 
 test("native offset survives repaint until keys resume on the same station", async () => {
   const app = await open("./App.tsx", { width: 390, height: 720, platform: "ios" });
-  await app.scroll("id:DESIGN-guide-0", 230);
+  if (design === "uhf") {
+    await app.dragAndHold("id:uhf-rows", { y: -60 });
+    await app.wait(200); // Lift a resting finger: no coast.
+    await app.drop();
+  }
+  else await app.scroll("id:DESIGN-guide-0", 230);
   expect(app.layout("id:DESIGN-guide-0")?.clipped).toBe(true);
   await app.press("id:repaint");
   expect(app.layout("id:DESIGN-guide-0")?.clipped).toBe(true);
@@ -72,7 +77,8 @@ if (design === "uhf") {
     await app.press("id:home");
     const x = () => app.layout("id:uhf-guide-0")!.x;
     const start = x();
-    await app.dragAndHold("id:uhf-guide-1", { x: -160 });
+    await app.dragAndHold("id:uhf-guide-1", { x: -60 });
+    await app.wait(200);
     await app.drop();
     const moved = x();
     expect(moved < start).toBe(true);

@@ -1,0 +1,141 @@
+// How the UHF pages move and go back, over a long synthetic lineup.
+// Run with python3 -B src/guides.py build uhf <new folder>.
+import { expect, open, test } from "nsh/test";
+
+const desktop = { width: 1280, height: 720, platform: "linux" } as const;
+const phone = { width: 390, height: 844, platform: "ios" } as const;
+type App = Awaited<ReturnType<typeof open>>;
+const start = (size: typeof desktop | typeof phone) => open("./App.tsx", size as any);
+const journal = (app: App) => (app.texts().find((t) => t.startsWith("journal:")) ?? "journal:").slice(8).split("|").filter(Boolean);
+const place = (app: App) => app.texts().find((t) => t.startsWith("focus:"))!;
+const looksOnly = (app: App) => {
+  const bad = journal(app).filter((entry) => !/^(rows|time) -?\d+$/.test(entry));
+  expect(bad.join()).toBe("");
+};
+
+for (const [name, size] of [["desktop", desktop], ["phone", phone]] as const) {
+  test(name + ": the schedule is a timeline without step buttons", async () => {
+    const app = await start(size);
+    expect(app.count("id:uhf-ruler")).toBe(1);
+    expect(app.texts().includes("Up next")).toBe(false);
+    for (const id of ["uhf-guide-earlier", "uhf-guide-later", "uhf-guide-rows-up", "uhf-guide-rows-down", "uhf-page-up", "uhf-page-down"])
+      expect(app.count("id:" + id)).toBe(0);
+    await app.press("id:set-home");
+    for (const id of ["uhf-home-prev", "uhf-home-next"]) expect(app.count("id:" + id)).toBe(0);
+  });
+
+  test(name + ": the picture corner is clear and inside the page", async () => {
+    const app = await start(size);
+    const video = app.layout("id:video")!, hole = app.layout("id:uhf-picture")!;
+    expect(JSON.stringify(hole)).toBe(JSON.stringify(video));
+    expect(video.width < size.width && video.height < size.height * 0.4).toBe(true);
+    expect(Math.abs(video.width / video.height - 16 / 9) < 0.03).toBe(true);
+    const rows = app.layout("id:uhf-rows")!;
+    expect(rows.y >= video.y + video.height).toBe(true);
+  });
+
+  test(name + ": one Back button in one place", async () => {
+    const app = await start(size);
+    const at = (id: string) => { const b = app.layout("id:" + id)!; return [b.x, b.y, b.width, b.height].join(); };
+    const guide = at("uhf-home-open");
+    for (const [scene, id] of [["movies", "uhf-movies-close"], ["movie", "uhf-movies-close"], ["recordings", "uhf-recordings-close"]]) {
+      await app.press("id:set-" + scene);
+      expect(scene + " " + at(id!)).toBe(scene + " " + guide);
+      expect(app.count("text:Close")).toBe(0);
+    }
+  });
+}
+
+test("phone: a drag moves channels continuously and never tunes", async () => {
+  const app = await start(phone);
+  const row = () => app.layout("text:/^Islet 18$/")!.y;
+  const before = row();
+  await app.dragAndHold("id:uhf-rows", { x: 0, y: -90 });
+  // The channel follows the finger, less the distance that starts a drag,
+  // although the host has moved its window meanwhile.
+  const held = row();
+  expect(journal(app).length > 0 && before - held >= 65 && before - held <= 90).toBe(true);
+  await app.wait(200);
+  await app.drop();
+  expect(row()).toBe(held); // No row snaps, and nothing coasts from rest.
+  for (let i = 0; i < 4; i++) await app.drag("id:uhf-rows", { x: 0, y: -260 });
+  expect(Number(/focus:(\d+)/.exec(place(app))![1]) > 28).toBe(true);
+  looksOnly(app);
+});
+
+test("phone: a sideways drag moves time and never tunes", async () => {
+  const app = await start(phone);
+  await app.drag("id:uhf-rows", { x: -110, y: 0 });
+  expect(place(app)).toBe("focus:20 at 19:40");
+  await app.drag("id:uhf-rows", { x: 110, y: 0 });
+  expect(place(app)).toBe("focus:20 at 19:10");
+  looksOnly(app);
+});
+
+test("phone: keys take over from a finger and show the focused channel", async () => {
+  const app = await start(phone);
+  await app.drag("id:uhf-rows", { x: 0, y: -260 });
+  await app.press("id:set-down");
+  const rows = app.layout("id:uhf-rows")!, focus = app.layout("id:uhf-guide-focus")!;
+  expect(focus.y >= rows.y - 1 && focus.y + focus.height <= rows.y + rows.height + 1).toBe(true);
+});
+
+test("phone: a drag resting on half a step does not flip time back and forth", async () => {
+  // Half a step is 60 points at this width. The test driver moves in quarters
+  // of 80 and the first starts the drag, so the timeline moves exactly 60.
+  const app = await open("./App.tsx", { ...phone, width: 398 });
+  expect(app.layout("id:uhf-time")!.width).toBe(240);
+  await app.dragAndHold("id:uhf-rows", { x: -80 });
+  await app.wait(100);
+  expect(journal(app).length < 2 ? "" : journal(app).slice(0, 4).join()).toBe("");
+  await app.wait(200);
+  await app.drop();
+  expect(app.layout("id:uhf-time")!.x).toBe(98); // The timeline settles.
+});
+
+for (const [width, height] of [[820, 1180], [844, 390], [1024, 600], [960, 540], [1280, 720], [390, 844]] as const) {
+  test(`${width}x${height}: the controls are clear of the picture and the rows`, async () => {
+    const app = await open("./App.tsx", { width, height, platform: "ios" });
+    const now = app.layout("id:uhf-guide-now")!, time = app.layout("id:uhf-time")!, video = app.layout("id:video")!;
+    expect(now.y + now.height <= time.y).toBe(true);
+    expect(now.x >= video.x + video.width || now.y >= video.y + video.height).toBe(true);
+    expect(app.layout("id:uhf-rows")!.height > 60).toBe(true);
+  });
+}
+
+test("phone: a jump that is not a drag keeps the focused channel in view", async () => {
+  for (const scene of ["first", "last", "back", "ahead"]) {
+    const app = await start(phone);
+    if (scene === "back") await app.press("id:set-twelve");
+    await app.press("id:set-" + scene);
+    const rows = app.layout("id:uhf-rows")!, focus = app.layout("id:uhf-guide-focus");
+    expect(focus && focus.y >= rows.y - 1 && focus.y + focus.height <= rows.y + rows.height + 1 ? "" : scene + " lost focus").toBe("");
+  }
+});
+
+test("phone: a page that covers the guide mid-drag stops it", async () => {
+  const app = await start(phone);
+  await app.dragAndHold("id:uhf-rows", { y: -90 });
+  await app.press("id:set-cover");
+  const before = journal(app).length;
+  await app.drop();
+  await app.wait(300);
+  expect(journal(app).length).toBe(before);
+  looksOnly(app);
+});
+
+test("an older host with a full-window picture keeps the same layout", async () => {
+  const app = await start(desktop);
+  const slot = JSON.stringify(app.layout("id:uhf-picture"));
+  await app.press("id:set-full");
+  expect(app.layout("id:video")!.width).toBe(1280);
+  expect(JSON.stringify(app.layout("id:uhf-picture"))).toBe(slot);
+  expect(app.count("id:uhf-ruler")).toBe(1);
+});
+
+test("Home offers the next channels to a screen reader", async () => {
+  const app = await start(phone);
+  await app.press("id:set-home");
+  const all = (node: any): any[] => node ? [node, ...node.children.flatMap(all)] : [];
+  expect(all(app.accessibility("id:design")).filter((node) => node.role === "adjustable").map((node) => node.name).join()).toBe("Channels");
+});
