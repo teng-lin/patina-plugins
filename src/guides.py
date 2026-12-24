@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 
 from compose import BASES, compose
+from join import join
 from verify_guide import check_manifest
 
 ROOT = Path(__file__).resolve().parent / ".api5"
@@ -27,7 +28,7 @@ def verify(kit, name, output):
     tests = source.parent / "host" if source.parent.name == "experiences" else source
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp)
-        shutil.copyfile(source / "Plugin.tsx", project / "Plugin.tsx")
+        (project / "Plugin.tsx").write_text(join(source / "Plugin.tsx"), encoding="utf-8")
         shutil.copytree(kit / "patina-sdk", project / "patina-sdk", symlinks=True)
         if tests != source:
             shutil.copyfile(tests / "Timeline.tsx", project / "App.tsx")

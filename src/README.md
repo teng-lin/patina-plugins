@@ -88,6 +88,10 @@ python3 src/guides.py assemble ./release-guides
 cmp src/guides.json ./release-guides/guides.json
 ```
 
+A layout is one package for every device, but may be written as several files. `join.py` puts the modules beside its
+`Plugin.tsx`, and those in `.api5/shared`, into the one file that the kit packs. They share one scope, so each top-level
+name is declared once and imported without renaming.
+
 The separate [API 5 source tree](.api5/) keeps its SDK imports outside the Sports TypeScript project. The [guide workflow](../.github/workflows/guides.yml) runs separately from the Sports checks. Each guide includes a synthetic app and tests. UHF adds a [long lineup](.api5/experiences/uhf/live/) that moves under a drag and records every command. Cinema and UHF share [journeys](.api5/experiences/host/) covering guide focus, menus, movie resume, season selection and recording identity. These checks do not establish real playback, TV input or Sports coverage.
 The separate [API 5 source tree](.api5/) keeps its SDK imports outside the Sports TypeScript project. The [guide workflow](../.github/workflows/guides.yml) runs separately from the Sports checks. Each guide includes a synthetic app and tests. Cinema and UHF share [journeys](.api5/experiences/host/) covering guide focus, menus, movie resume, season selection and recording identity. Cinema adds [its own](.api5/experiences/cinema/Guide.test.tsx) for its timeline and touch scrolling. These checks do not establish real playback, TV input or Sports coverage.
 
