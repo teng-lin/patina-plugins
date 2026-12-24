@@ -578,6 +578,17 @@ test("television: a menu over the guide and back leaves the remote where it was"
   expect(place(app)).toBe(3);
 });
 
+test("television: Back leaves from the menu at once after another page", async () => {
+  const app = await television("guide");
+  await send(app, "bb");
+  await send(app, "do");
+  expect(log(app)).toContain("open Settings");
+  await app.press("id:do-cover");
+  expect(app.texts().includes("gone")).toBe(false);
+  await send(app, "b");
+  expect(app.texts()).toContain("gone");
+});
+
 test("only a television's host brings its view", async () => {
   for (const app of [await desktop(), await phone()]) {
     expect(app.count("id:cinema-tv")).toBe(0);

@@ -30,7 +30,7 @@ function Host() {
   const ids = computed(() => Array.from({ length: COUNT }, (_, i) => i).filter((i) => !few() || i % 10 === 5));
   const marathon = signal(false);
   const log = signal<readonly string[]>([]);
-  let frames = 0;
+  let frames = 0, opening = false;
   const control = { label: "", focused: false, selected: false, destructive: false };
   const read = computed((): Guide => {
     const at = place(), stations = ids(), count = stations.length, minute = cursor(), mine = ++frames;
@@ -71,8 +71,11 @@ function Host() {
       preview: tv() ? { x: 720, y: 27, width: 192, height: 108, playing: playing() >= 0, focused: false, open: did("player", () => {}) }
         : { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
       ...(tv() ? { controls: { active: !columns() && (home() || remote().active), entry: remote().entry, keys: remote().keys,
-        leave: did("leave", stay), root: (at: boolean) => did("root", () => remote.set({ ...remote(), root: at && remote().active }))() } } : {}),
-      navigation: ["Search", "Live TV", "Settings"].map((label, n) => ({ label, icon: "", selected: n === 1, run: did("open " + label, () => {}) })),
+        leave: did("leave", stay), root: (at: boolean) => did("root", () => opening || remote.set({ ...remote(), root: at && remote().active }))() } } : {}),
+      navigation: ["Search", "Live TV", "Settings"].map((label, n) => ({ label, icon: "", selected: n === 1, run: did("open " + label, () => {
+        // The page takes a moment to cover the guide, and the player drops what is said meanwhile.
+        if (tv()) { opening = true; queueMicrotask(() => queueMicrotask(() => { opening = false; covered.set(true); })); }
+      }) })),
       destinationFocus: menu() || undefined,
       toggleLayout: did("page", () => { home.set(!home()); if (tv()) stay(); }),
       rowUp: at ? move(-1) : undefined, rowDown: at < count - 1 ? move(1) : undefined,

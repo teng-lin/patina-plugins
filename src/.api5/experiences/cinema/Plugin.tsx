@@ -899,7 +899,8 @@ function tvGuide(read: GuideRead) {
   function pump() {
     untracked(() => {
       const f = read(), remote = remoteOf(f);
-      if (!remote || f.covered) return;
+      // Under another page the host forgets what it was told here.
+      if (!remote || f.covered) { told = ""; return; }
       // The host's Left stops at a programme's start. For one that is on, that can be hours
       // ago, and the ruler would leave now behind.
       const ahead = tAhead(f), minute = tMinuteOf(f.time) ?? 0;
