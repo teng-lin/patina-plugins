@@ -895,11 +895,16 @@ function tvGuide(read: GuideRead) {
     }
   }
   const opened = remoteOf(untracked(read));
-  let entry = opened?.entry, done = opened?.keys.length ?? 0, told = "", page = untracked(home);
+  let entry = opened?.entry, done = opened?.keys.length ?? 0, told = "", jumped = "", page = untracked(home);
   function pump() {
     untracked(() => {
       const f = read(), remote = remoteOf(f);
       if (!remote || f.covered) return;
+      // The host's Left stops at a programme's start. For one that is on, that can be hours
+      // ago, and the ruler would leave now behind.
+      const ahead = tAhead(f), minute = tMinuteOf(f.time) ?? 0;
+      if (!home() && !f.columnsOpen && here()?.live && ahead !== undefined && f.now.run && jumped !== f.time
+        && Math.floor(minute / 30) < Math.floor((minute - ahead) / 30)) { jumped = f.time; f.now.run(); return; }
       // Another page opens on its channels.
       if (home() !== page) { page = home(); zone.set("rows"); }
       if (!remote.active) { if (zone() !== "rows") zone.set("rows"); return; }

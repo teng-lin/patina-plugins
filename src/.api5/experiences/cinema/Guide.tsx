@@ -28,6 +28,7 @@ function Host() {
   // Every tenth station, as a filter such as Favorites would leave.
   const few = signal(false);
   const ids = computed(() => Array.from({ length: COUNT }, (_, i) => i).filter((i) => !few() || i % 10 === 5));
+  const marathon = signal(false);
   const log = signal<readonly string[]>([]);
   let frames = 0;
   const control = { label: "", focused: false, selected: false, destructive: false };
@@ -45,7 +46,7 @@ function Host() {
       const long = id % 4 === 1 || id % 4 === 3 ? HALF : 2 * HALF;
       // Every other one of those has them all day, so it needs more than two.
       const after = id % 4 === 3 ? HALF : 60;
-      const start = Math.floor(minute / long) * long, end = start + long;
+      const from = Math.floor(minute / long) * long, start = marathon() ? OPENED - 100 : from, end = marathon() ? OPENED + 40 : from + long;
       const airings = id % 4 !== 3 ? undefined : Array.from({ length: 8 }, (_, n) => {
         const from = start + (n - 1) * HALF;
         return { title: "Half " + n, timeSpan: clock(from) + "–" + clock(from + HALF),
@@ -66,7 +67,7 @@ function Host() {
     return {
       kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys() && !remote().active, time: clock(minute),
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
-      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: tv() ? { ...control, label: "Everything", run: did("groups", () => columns.set(true)) } : control,      now: { ...control, label: "Now", run: did("now", () => {}) }, state: "ready", covered: covered(), columnsOpen: columns(), columnsWidth: 0,
+      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: tv() ? { ...control, label: "Everything", run: did("groups", () => columns.set(true)) } : control,      now: { ...control, label: "Now", run: did("now", () => { if (tv()) cursor.set(OPENED); }) }, state: "ready", covered: covered(), columnsOpen: columns(), columnsWidth: 0,
       preview: tv() ? { x: 720, y: 27, width: 192, height: 108, playing: playing() >= 0, focused: false, open: did("player", () => {}) }
         : { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
       ...(tv() ? { controls: { active: !columns() && (home() || remote().active), entry: remote().entry, keys: remote().keys,
@@ -77,7 +78,9 @@ function Host() {
       rowUp: at ? move(-1) : undefined, rowDown: at < count - 1 ? move(1) : undefined,
       rowsUp: at ? move(-9) : undefined, rowsDown: at < count - 1 ? move(9) : undefined,
       wheelRows: (steps: number) => move(steps)(),
-      earlier: did("earlier", () => cursor.set(minute - HALF)), later: did("later", () => cursor.set(minute + HALF)),
+      // A television's keys go to a programme's start, so a long one starts well before now.
+      earlier: did("earlier", () => cursor.set(tv() && row ? minute + row.startOffsetMinutes - HALF : minute - HALF)),
+      later: did("later", () => cursor.set(tv() && row ? minute + row.endOffsetMinutes : minute + HALF)),
     };
   });
   const live = () => !!read().rows.find((row) => row.focused)?.live;
@@ -96,6 +99,8 @@ function Host() {
       m: f.rows.find((row) => row.focused)?.menu } as Record<string, (() => void) | undefined>)[name]?.();
   };
   const press: Record<string, () => void> = {
+    // As after Right and Left: on the programme that is on, but hours before now.
+    onair: () => { marathon.set(true); cursor.set(OPENED - 90); },
     tv: () => { tv.set(true); keys.set(true); }, days: () => days.set(!days()),
     ...Object.fromEntries([..."udlrombx"].map((name) => ["k" + name, key(name)])),
     burst: () => { for (let i = 0; i < 20; i++) key("d")(); },
@@ -118,8 +123,9 @@ function Host() {
   </View>;
 }
 
-// Cinema's other pages on a television, with the focus on each place the player
-// can give it (stores/vod.rs, recordings.rs and sports.rs), one at a time.
+// Cinema's other pages on a television, with the focus on each place that
+// can have it, one at a time. They show that the page can draw the focus there, not
+// that today's player moves it there.
 const nowhere = () => {}, theme = { accent: "#a7d8ff", background: "#172331", text: "#ffffff", muted: "#b0b8c0" };
 const control = (label: string, focused = false, run: (() => void) | undefined = nowhere) => ({ label, run, focused, selected: false, destructive: false });
 const PAGES: Record<string, { places: number; draw: (at: number) => any }> = {

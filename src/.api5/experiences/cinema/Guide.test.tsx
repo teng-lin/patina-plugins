@@ -454,6 +454,13 @@ test("television: Left first goes back in time where something can be replayed",
   expect(at(app)).toBe("cell");
 });
 
+test("television: back on the programme that is on, the guide shows now again", async () => {
+  const app = await television("guide");
+  await app.press("id:do-onair");
+  expect(log(app)).toBe("now");
+  expect(at(app)).toBe("cell");
+});
+
 test("television: Back goes to now, the groups, the menu and out", async () => {
   const app = await television("guide");
   await send(app, "rrr");
