@@ -515,8 +515,7 @@ function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef |
   // page's end, and would leave the runway standing above the rows as a blank band.
   before = isTouch() && !atStart(first) ? RUNWAY : 0;
   held = names(first);
-  // Home mounts anew at each window size, so one mount has one row height.
-  const drawn = untracked(pitch);
+  let drawn = untracked(pitch);
   const start = {y: (before + untracked(() => spot?.at?.(first) ?? 0)) * drawn};
   y = start.y;
   if (spot) spot.at = f => {
@@ -524,6 +523,15 @@ function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef |
     return !isTouch() || f.keys || name === undefined || held.get(name) !== 0 ? 0 : Math.max(0,y / drawn - before);
   };
   const runway = signal(before);
+  // A resize changes the rows' height, also under a jump that has yet to land.
+  // Keep the same rows on the page.
+  effect(() => {
+    const now = pitch();
+    if (now === drawn) return;
+    const to = y / drawn * now;
+    drawn = now;
+    if (isTouch()) go(to);
+  });
   effect(() => {
     const f = read(), next = names(f);
     if (!isTouch() || !f.rows.length) return;
