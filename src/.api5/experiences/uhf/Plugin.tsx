@@ -9,6 +9,8 @@ import { railButton, railFrame, type SectionRail } from "./rail";
 import { renderRecordings } from "./recordings";
 import { renderSchedule } from "./schedule";
 import { gInk, gText, gMuted } from "./theme";
+import { tvEmpty, tvGuide } from "./tv/guide";
+import { tvHome } from "./tv/home";
 
 export const api = 5;
 export const extensionTheme = { background: gInk, text: gText, muted: gMuted, accent: gText } as const;
@@ -20,6 +22,10 @@ export const guidePreview = "corner";
 
 export const guideNavigation = "shelf";
 export const guideReturn = "direct";
+
+// A TV has pages of its own (tv/), drawn for a remote. A keyboard elsewhere
+// keeps the pages and keys of its device.
+export const guideTv = "remote";
 
 // Channels down to the bottom of the window, however tall it is.
 export const guideRows = "fill";
@@ -36,9 +42,24 @@ function guideView(f: Guide) {
     : renderGuide(f);
 }
 
+// Which TV page shows. Each stays mounted while Patina moves the focus in it.
+function mountedTv(read: LiveGuide, behind: () => boolean) {
+  const page = computed(() => {
+    const f = read();
+    return !f.rows.length ? "empty" : f.timeline || (!f.covered && !f.switchPage) ? "guide" : "home";
+  });
+  let node: ViewRef | undefined;
+  // The pressed card retires with Home. Keep the first arrow on the remote's path.
+  effect(() => { page(); if (!behind()) node?.focus(); });
+  return <View ref={node} accessibilityElementsHidden={behind()} focusable style={{ flex: 1, minHeight: 0 }}>
+    {() => { const now = page(); return untracked(() => now === "empty" ? tvEmpty(read) : now === "guide" ? tvGuide(read) : tvHome(read)); }}
+  </View>;
+}
+
 export function mountedGuide(live: LiveGuide) {
   const behind = computed(() => behindDrawer(live()));
   const read = computed(() => behind() ? quietGuide(live()) : live());
+  if (platform.idiom === "tv") return mountedTv(read, behind);
   const shape = computed(() => {
     const f = read();
     if (!f.timeline || !f.rows.length || f.emptyMessage || f.columnsWidth) return "";
@@ -52,21 +73,7 @@ export function mountedGuide(live: LiveGuide) {
     return !f.timeline && !f.covered && f.switchPage && f.rows.length
       ? ["home",f.columnsWidth,width,height].join("/") : "";
   });
-  let guide: ViewRef | undefined;
-  const tvPage = computed(() => {
-    if (platform.idiom !== "tv") return "";
-    const f = live();
-    if (f.covered || f.columnsOpen || f.columnsWidth || !f.rows.length || f.emptyMessage) return "";
-    return f.timeline ? "timeline" : f.switchPage ? "home" : "";
-  });
-  // Home's pressed node retires. Keep the first arrow on the native remote path.
-  let fromHome = false;
-  effect(() => {
-    const page = tvPage();
-    if (fromHome && page === "timeline") guide?.focus();
-    fromHome = page === "home";
-  });
-  return <View ref={guide} accessibilityElementsHidden={behind()} focusable={tvPage() === "timeline"} style={{flex:1,minHeight:0}}>
+  return <View accessibilityElementsHidden={behind()} style={{flex:1,minHeight:0}}>
     {()=>shape() ? untracked(()=>renderSchedule(read(),read))
       : home() ? untracked(()=>mountedHome(read)) : renderGuide(read())}
   </View>;

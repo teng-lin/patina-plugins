@@ -6,6 +6,11 @@ export type LiveGuide = () => Guide;
 
 export type GuideItem = Guide["rows"][number];
 
+// Newer hosts also send these. An older one leaves them out.
+export type Airings = GuideItem & { airings?: readonly GuideItem["next"][] };
+export type RemoteGuide = Guide & { channelFocus?: boolean };
+export const onChannelName = (f: Guide) => !!(f as RemoteGuide).channelFocus;
+
 // Opening TV Guide is the host's route, not an offer about content. The host
 // owns its identity and withdraws it. Older hosts send none: then the button
 // follows each offer, as every other button does.

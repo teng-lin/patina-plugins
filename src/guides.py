@@ -42,6 +42,19 @@ def verify(kit, name, output):
                 shutil.copyfile(live / "Live.test.tsx", project / "App.test.tsx")
                 subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
                                 project / "live-view"], check=True)
+        # The test driver cannot report a TV, so this copy takes it for one.
+        # The package below is still the unchanged source.
+        if (source / "tv/Tv.test.tsx").is_file():
+            plugin = (project / "Plugin.tsx").read_text(encoding="utf-8")
+            for file, code in (("Plugin.tsx", plugin), ("App.tsx", (live / "App.tsx").read_text(encoding="utf-8"))):
+                if 'platform.idiom === "tv"' not in code:
+                    raise SystemExit(f"{name}: {file} no longer chooses its TV pages by platform.idiom")
+                forced = code.replace('platform.idiom === "tv"', "(platform.idiom as string) !== \"\"")
+                (project / file).write_text(forced, encoding="utf-8")
+            shutil.copyfile(source / "tv/Tv.test.tsx", project / "App.test.tsx")
+            subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
+                            project / "tv-view"], check=True)
+            (project / "Plugin.tsx").write_text(plugin, encoding="utf-8")
         # An experience can bring journeys of its own beside its plugin.
         if (source / "Guide.tsx").is_file():
             shutil.copyfile(source / "Guide.tsx", project / "App.tsx")

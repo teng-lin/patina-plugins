@@ -1,7 +1,7 @@
 // A synthetic host with a long lineup. It windows its rows around the focus
 // and steps time as Patina does, and draws a stand-in for the video plane under
 // the design. Generated names only. Nothing here tunes.
-import { computed, mount, signal, Text, View, type GestureResponderEvent, windowSize } from "nsh";
+import { computed, mount, signal, Text, View, type GestureResponderEvent, windowSize, platform } from "nsh";
 import type { Browse, Command, Control, Detail, Guide, Recordings } from "patina-sdk";
 import * as Plugin from "./Plugin";
 
@@ -10,6 +10,8 @@ const PAGE = 9;
 // Patina's rule for a guide that asks to be filled.
 const pageRows = () => (Plugin as { guideRows?: string }).guideRows === "fill"
   ? Math.max(PAGE, Math.min(32, Math.ceil(windowSize().height / 56))) : PAGE;
+// A remote's page: Patina keeps its picture right of the rail, off the edges.
+const onTv = () => platform.idiom === "tv" && (Plugin as { guideTv?: string }).guideTv === "remote";
 const NAMES = ["Amber", "Birch", "Cobalt", "Dune", "Ember", "Fjord", "Grove", "Haven", "Islet", "Juniper"];
 const SHOWS = ["Harbor Report", "Night Match", "Garden Hour", "The Crossing", "Late Bulletin", "Quiet Rivers"];
 // Every section Patina's panel can hold, in its order.
@@ -27,6 +29,8 @@ const corner = signal(true);
 const paint = signal(0);
 const rail = signal(0);
 const hub = signal(false);
+const name = signal(false);
+const messy = signal(false);
 const journal = signal<readonly string[]>([]);
 const note = (text: string) => journal.set([...journal(), text]);
 const control = (label: string, run?: Command, more: Partial<Control> = {}): Control =>
@@ -48,6 +52,7 @@ function airing(channel: number, minute: number) {
 function previewRect() {
   const { width, height } = windowSize();
   if (!corner()) return { x: 0, y: 0, width, height };
+  if (onTv()) return { x: 108, y: 27, width: 272, height: 153 };
   if (width < 600) {
     const w = width - 24;
     return { x: 12, y: 12, width: w, height: Math.round(w * 9 / 16) };
@@ -79,7 +84,7 @@ const read = computed((): Guide => {
     for (let p = airing(id, now - 30); p.start < now + 180; p = airing(id, p.end))
       airings.push({ title: p.title, timeSpan: span(p), startOffsetMinutes: p.start - now, endOffsetMinutes: p.end - now });
     return {
-      rowKey: "k" + id, channel: NAMES[id % 10] + " " + id, title: on.title, timeSpan: span(on), state: "title",
+      rowKey: "k" + id, channel: messy() && id % 2 ? "XX| " + NAMES[id % 10].toUpperCase() + " World Report HD+ " + id : NAMES[id % 10] + " " + id, title: on.title, timeSpan: span(on), state: "title",
       live: true, focused: id === at, playing: playing() && id === 20,
       startOffsetMinutes: on.start - now, endOffsetMinutes: on.end - now,
       next: { title: next.title, timeSpan: span(next), startOffsetMinutes: next.start - now, endOffsetMinutes: next.end - now },
@@ -98,7 +103,7 @@ const read = computed((): Guide => {
     groups: control("Generated channels", offer("groups", () => {})),
     covered: hidden, columnsOpen: false, columnsWidth: 0,
     navigation: hidden ? undefined : RAIL.map((label, n) => ({ label, icon, selected: n === 1, bottom: label === "Settings", run: offer("open " + label, () => {})! })),
-    destinationFocus: rail() || undefined,
+    destinationFocus: rail() || undefined, ...(name() ? { channelFocus: true } : {}),
     favorites: home ? control("Favorites", offer("favorites", () => {})) : undefined,
     addPlaylist: home ? control("Add playlist", offer("add", () => {})) : undefined,
     switchPage: offer(home ? "guide" : "home", () => page.set(home ? "guide" : "home")),
@@ -143,6 +148,7 @@ const SCENES: Record<string, () => void> = {
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
   cover: () => covered.set(!covered()), late: () => { late = true; },
+  name: () => name.set(!name()), messy: () => messy.set(!messy()), five: () => cursor.set(19 * 60 + 25),
   near: () => cursor.set(19 * 60 + 29),
   rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()),
 };
