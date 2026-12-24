@@ -15,6 +15,7 @@ function Host() {
   const home = signal(false);
   const keys = signal(false);
   const late = signal(false);
+  const menu = signal(0);
   const covered = signal(false);
   // Every tenth station, as a filter such as Favorites would leave.
   const few = signal(false);
@@ -33,15 +34,23 @@ function Host() {
     const first = Math.max(0, Math.min(at - 4, count - 9));
     const rows = stations.slice(first, first + 9).map((id, i) => {
       // Every fourth station has half-hour programmes, the others an hour.
-      const long = id % 4 === 1 ? HALF : 2 * HALF;
+      const long = id % 4 === 1 || id % 4 === 3 ? HALF : 2 * HALF;
+      // Every other one of those has them all day, so it needs more than two.
+      const after = id % 4 === 3 ? HALF : 60;
       const start = Math.floor(minute / long) * long, end = start + long;
+      const airings = id % 4 !== 3 ? undefined : Array.from({ length: 8 }, (_, n) => {
+        const from = start + (n - 1) * HALF;
+        return { title: "Half " + n, timeSpan: clock(from) + "–" + clock(from + HALF),
+          startOffsetMinutes: from - minute, endOffsetMinutes: from + HALF - minute };
+      });
       return {
         rowKey: "row-" + id, channel: "Station " + id, title: "Show " + id + " at " + clock(start),
         timeSpan: clock(start) + "–" + clock(end), state: "title", live: start <= OPENED && OPENED < end,
         focused: first + i === at, playing: false,
         startOffsetMinutes: start - minute, endOffsetMinutes: end - minute,
-        next: { title: "After " + id, timeSpan: clock(end) + "–" + clock(end + 60),
-          startOffsetMinutes: end - minute, endOffsetMinutes: end + 60 - minute },
+        next: { title: "After " + id, timeSpan: clock(end) + "–" + clock(end + after),
+          startOffsetMinutes: end - minute, endOffsetMinutes: end + after - minute },
+        airings,
         select: did("TUNE " + id, () => {}), menu: did("menu " + id, () => {}),
       };
     });
@@ -52,6 +61,8 @@ function Host() {
       description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: control,
       now: { ...control, label: "Now", run: did("now", () => {}) }, state: "ready", covered: covered(), columnsOpen: false, columnsWidth: 0,
       preview: { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
+      navigation: ["Search", "Live TV", "Settings"].map((label, n) => ({ label, icon: "", selected: n === 1, run: did("open " + label, () => {}) })),
+      destinationFocus: menu() || undefined,
       toggleLayout: did("page", () => home.set(!home())),
       rowUp: at ? move(-1) : undefined, rowDown: at < count - 1 ? move(1) : undefined,
       rowsUp: at ? move(-9) : undefined, rowsDown: at < count - 1 ? move(9) : undefined,
@@ -63,6 +74,7 @@ function Host() {
     keys: () => keys.set(true), down: () => read().rowDown?.(), up: () => read().rowUp?.(),
     wheel: () => read().wheelRows?.(1), fast: () => read().wheelRows?.(9), back: () => read().wheelRows?.(-9), later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
     late: () => late.set(!late()), cover: () => covered.set(!covered()),
+    menu: () => menu.set((menu() + 1) % 4),
     few: () => { place.set(0); few.set(!few()); },
   };
   return <View style={{ flex: 1 }}>

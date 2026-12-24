@@ -373,3 +373,35 @@ test("a fast wheel from mid-list to both ends leaves no blank band", async () =>
     silent(app);
   }
 });
+
+test("half-hour programmes fill the row to the end of the ruler", async () => {
+  for (const app of [await desktop(), await phone()]) {
+    const wide = app.count("id:cinema-ruler-tick-2") === 1;
+    const ruler = box(app, "cinema-ruler"), minute = ruler.width / (wide ? 90 : 60);
+    near(box(app, "cinema-track-3-current").x, ruler.x);
+    near(box(app, "cinema-track-3-next").x, ruler.x + 30 * minute);
+    if (!wide) continue;
+    const third = box(app, "cinema-track-3-airing-0");
+    near(third.x, ruler.x + 60 * minute);
+    near(third.width, 30 * minute);
+    // One further on: the row before the cursor's is there too, and no gap.
+    expect(app.count("id:cinema-track-3-airing-1")).toBe(0);
+    // A host without them draws what it sent.
+    expect(app.count("id:cinema-track-1-airing-0")).toBe(0);
+  }
+});
+
+test("the menu lights only the section the keys are on", async () => {
+  const app = await desktop();
+  const LABELS = ["Search", "Live TV", "Settings"];
+  const lit = () => LABELS.filter((_, n) => /68EFCB/i.test(String(app.viewStyle(`id:cinema-nav-${n}-face`)?.backgroundColor))).join();
+  const at = lit();
+  expect(at).toBe("Live TV");
+  for (const label of LABELS) {
+    await app.press("id:do-menu");
+    expect(lit()).toBe(label);
+  }
+  await app.press("id:do-menu");
+  expect(lit()).toBe(at);
+  silent(app);
+});

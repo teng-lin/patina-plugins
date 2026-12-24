@@ -262,3 +262,19 @@ for (const [width, height] of [[1280, 720], [1464, 900], [1542, 1060], [1928, 13
     expect(menu.x + menu.width <= 280).toBe(true);
   });
 }
+
+test("half-hour programmes fill the row to the end of the ruler", async () => {
+  const app = await start(desktop);
+  // Synthetic channels repeat every four: half an hour, 45, 60 and 90 minutes.
+  for (let row = 0; row < 4; row++) {
+    const track = app.layout("id:uhf-airtime-" + row)!;
+    const ids = ["current", "next", ...Array.from({ length: 12 }, (_, i) => "airing-" + i)];
+    const cells = ids.map((id) => app.layout(`id:uhf-airtime-${row}-${id}`)).filter((b) => !!b).sort((a, b) => a!.x - b!.x);
+    let end = track.x;
+    for (const cell of cells) {
+      expect(Math.abs(cell!.x - end) < 2).toBe(true);
+      end = cell!.x + cell!.width;
+    }
+    expect(Math.abs(end - track.x - track.width) < 2).toBe(true);
+  }
+});

@@ -351,8 +351,8 @@ function airCells(row: () => GuideItem | undefined, index: number, time: () => s
   const scale = computed(() => airScale(time(), wide));
   const focused = computed(() => !!row()?.focused);
   const text = {numberOfLines:1,textOverflow:"ellipsis"} as const;
-  const cell = (kind: "current" | "next", part: ReturnType<ReturnType<typeof airScale>["clip"]>) => {
-    if (!part) return null;
+  type Part = NonNullable<ReturnType<ReturnType<typeof airScale>["clip"]>>;
+  const cell = ({kind,part}: {kind: string; part: Part}) => {
     const length = part.end - part.start;
     const picked = () => kind === "current" && focused();
     return <View testID={"uhf-airtime-"+index+"-"+kind} style={{position:"absolute",top:5,bottom:5,left:scale().at(part.start),
@@ -370,14 +370,25 @@ function airCells(row: () => GuideItem | undefined, index: number, time: () => s
       const item = row();
       if (!item) return null;
       const title = item.state === "title";
-      const current = title ? scale().clip(item) : undefined;
+      const parts: {kind: string; part: Part}[] = [];
       // Keep gaps. Shorten only a real overlap.
-      const next = scale().clip(item.next, current?.end);
+      const add = (kind: string, airing: GuideItem["next"]) => {
+        const part = scale().clip(airing, parts[parts.length-1]?.part.end);
+        if (part) parts.push({kind,part});
+      };
+      // Every programme the ruler covers. An older Patina sends only two.
+      const airings = (item as {airings?: readonly GuideItem["next"][]}).airings;
+      if (airings?.length) airings.forEach((airing,i)=>add(
+        title && airing.startOffsetMinutes === item.startOffsetMinutes ? "current"
+          : airing.startOffsetMinutes === item.next.startOffsetMinutes ? "next" : "airing-"+i, airing));
+      else {
+        if (title) add("current",item);
+        add("next",item.next);
+      }
       const untimed = title && item.startOffsetMinutes === undefined && item.endOffsetMinutes === undefined && item.title.trim();
       return <>
-        {cell("current", current)}
-        {cell("next", next)}
-        {!current && !next ? <Text style={{...text,marginHorizontal:theme().gap,fontSize:theme().bodySize,
+        {parts.map(cell)}
+        {!parts.length ? <Text style={{...text,marginHorizontal:theme().gap,fontSize:theme().bodySize,
           color:theme().muted}}>{untimed || "Schedule unavailable"}</Text> : null}
       </>;
     }}

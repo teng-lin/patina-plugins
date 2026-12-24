@@ -71,11 +71,15 @@ const read = computed((): Guide => {
     const id = first + i;
     const on = airing(id, now), next = airing(id, on.end);
     const span = (p: typeof on) => clock(p.start) + "–" + clock(p.end);
+    const airings = [];
+    for (let p = airing(id, now - 30); p.start < now + 180; p = airing(id, p.end))
+      airings.push({ title: p.title, timeSpan: span(p), startOffsetMinutes: p.start - now, endOffsetMinutes: p.end - now });
     return {
       rowKey: "k" + id, channel: NAMES[id % 10] + " " + id, title: on.title, timeSpan: span(on), state: "title",
       live: true, focused: id === at, playing: playing() && id === 20,
       startOffsetMinutes: on.start - now, endOffsetMinutes: on.end - now,
       next: { title: next.title, timeSpan: span(next), startOffsetMinutes: next.start - now, endOffsetMinutes: next.end - now },
+      airings,
       select: offer("select " + id, () => {}), menu: offer("menu " + id, () => {}),
     };
   });

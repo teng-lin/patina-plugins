@@ -5,7 +5,7 @@
     {
       "id": "lab.cinema",
       "api": 5,
-      "sha256": "1dab6b40392bb9f95b95534ca3bf828e0bc7a76a344c7b35f4490a95381f9fb9",
+      "sha256": "15f5b3f6abebed2eda8266c8ad8af6fe514851cb43f8f6f417e81dccec64af04",
       "name": "Cinema",
       "screens": [
         "guide",
@@ -14,13 +14,13 @@
         "recordings"
       ],
       "file": "cinema.zip",
-      "bytes": 107937,
-      "archiveSha256": "5933647433530bb21f542d9b3b1596075b2812f6dd08e304698af6a2f3c9fb75"
+      "bytes": 110268,
+      "archiveSha256": "703d08ca09b05e525918f1b01bb2a50d123429ce0bbaca920434a218e8cea2bc"
     },
     {
       "id": "lab.uhf",
       "api": 5,
-      "sha256": "f821f69910f54b147f5e066f61ada670e918a2f42e2ce3ec120272496ea59fcb",
+      "sha256": "23051209629a03165e157c73e4b74d8071abeeffbfd28e9ac542f062b661c47f",
       "name": "UHF",
       "screens": [
         "guide",
@@ -29,8 +29,8 @@
         "recordings"
       ],
       "file": "uhf.zip",
-      "bytes": 126541,
-      "archiveSha256": "0fbe2344b35ec7382b3128414763cf61cd54b201b1b6815ed483fd18ddf21591"
+      "bytes": 126878,
+      "archiveSha256": "b9a0b1bf7b1c7cb544342bfc3b6c1b52a5befe9b314b7b60c0ee7716f6100c40"
     },
     {
       "id": "lab.harbor",
@@ -119,7 +119,7 @@
     {
       "id": "lab.cinema-news",
       "api": 5,
-      "sha256": "95b70f9b4e9dabdd2247ad9034253067c4c909d4fa68f736fe3142cc9fbe004e",
+      "sha256": "d55eadd2e5f621da2e63f90bcfc0f3d71f84ece8275afcd0b7e82824d567c4e5",
       "name": "Cinema-News",
       "screens": [
         "guide",
@@ -129,13 +129,13 @@
         "news"
       ],
       "file": "cinema-news.zip",
-      "bytes": 145465,
-      "archiveSha256": "f563b8cd5cf07bbfd7ff368628fa66da86d460122166fa2300bd47c4aa7f81a4"
+      "bytes": 147756,
+      "archiveSha256": "daaf11443c952158815a7a509e00477be4f5ffa2419ca67de7ec87b6fdfbfc70"
     },
     {
       "id": "lab.uhf-news",
       "api": 5,
-      "sha256": "2b027fe80473c4509aad2881c302b57c67e6d6b3195a49494e0cc5829fb8493d",
+      "sha256": "6f3ccda09e8b19278ab54bddd00c2fc4a17c868be2ec03c6567878704fe6bb62",
       "name": "UHF-News",
       "screens": [
         "guide",
@@ -145,8 +145,8 @@
         "news"
       ],
       "file": "uhf-news.zip",
-      "bytes": 165050,
-      "archiveSha256": "44990daa2fa11aa0f5eca163a5299b7609dc6022bfe67845bcf7444a937ba99a"
+      "bytes": 165387,
+      "archiveSha256": "4c5d13ea2a8fa0162610dc3eff5505a3f93f6a46027ec602e872da0bd2e8b0c4"
     }
   ]
 }

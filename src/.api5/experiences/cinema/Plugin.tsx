@@ -97,6 +97,36 @@ const gTimeTheme: Theme = { ...extensionTheme, onAccent: gInk, surface: "#1A283C
 const gQuietTheme: Theme = { ...gTimeTheme, accent: "transparent" };
 const gTime = (focused: boolean) => focused ? gTimeTheme : gQuietTheme;
 const gSpan = (wide: boolean) => wide ? 90 : 60;
+type Airing = Guide["rows"][number]["next"];
+// A row carries its own programme and the next one. Shorter ones leave room for
+// more, which the host sends as `airings`. The SDK's track draws the first two.
+function gTrack(row: () => Guide["rows"][number] | undefined, focused: () => boolean, time: () => string, wide: boolean, id: string) {
+  const others = computed(() => {
+    const item = row(), lead = Number(/:(\d{2})/.exec(time())?.[1] ?? 0) % 30, span = gSpan(wide);
+    const all = (item as {airings?: readonly Airing[]} | undefined)?.airings ?? [];
+    return all.flatMap(({title,timeSpan,startOffsetMinutes:a,endOffsetMinutes:b}) => {
+      if (!title.trim() || a === undefined || b === undefined) return [];
+      if (a === item!.next.startOffsetMinutes || (item!.state === "title" && a === item!.startOffsetMinutes)) return [];
+      const start = Math.max(0,a+lead), end = Math.min(span,b+lead);
+      return end > start ? [{title,timeSpan,start,length:end-start}] : [];
+    });
+  });
+  const theme = gTimeTheme;
+  const line = {marginHorizontal:theme.gap,fontSize:theme.bodySize,numberOfLines:1,textOverflow:"ellipsis"} as const;
+  const percent = (minutes: number): `${number}%` => `${100*minutes/gSpan(wide)}%`;
+  return <View style={{flex:1,minWidth:0,flexDirection:"row"}}>
+    <TimelineRow theme={()=>gTime(focused())} time={time} compact={()=>!wide} row={row} testID={id}/>
+    {()=>others().map((part,i)=><View testID={id+"-airing-"+i} style={{position:"absolute",top:3,bottom:3,
+      left:percent(part.start),width:percent(part.length),overflow:"hidden",justifyContent:"center",pointerEvents:"none",
+      backgroundColor:theme.surface,borderLeftWidth:1,borderColor:theme.border}}>
+      {part.length>=8?<Text style={{...line,color:theme.text,fontWeight:"600"}}>{part.title}</Text>:null}
+      {part.length>=15&&wide&&part.timeSpan?<Text style={{...line,color:theme.muted}}>{part.timeSpan}</Text>:null}
+    </View>)}
+  </View>;
+}
+// While the keys are in the menu only the button they are on is lit.
+const gSection = (f: Guide, index: number, on: boolean) =>
+  ({selected:on && !f.destinationFocus,focused:f.destinationFocus === index+1});
 const gMenuWidth = 44;
 const gGap = 5;
 const gStation = (wide: boolean) => wide ? 142 : 74;
@@ -145,7 +175,7 @@ function gNavigation(f: Guide, wide: boolean, home: Command) {
       contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
       {rows.map((item,i)=>gPill("cinema-nav-"+i,item.label,item.selected
         ? (f.compact ? f.now.run : f.toggleLayout)
-        : item.run,{selected:!!f.compact && item.selected}))}
+        : item.run,gSection(f,i,!!f.compact && item.selected)))}
     </Scroll>
   </View>;
 }
@@ -230,7 +260,7 @@ function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,
       accessibilityLabel={gJoin([title,listing.title,listing.timeSpan,row.playing?"Playing":""])}
       style={{flexDirection:"row",gap:gGap,flex:1,minWidth:0}}>
       {gLogo(row,gStation(wide),h)}
-      <TimelineRow theme={()=>gTime(row.focused)} time={()=>time} compact={()=>!wide} row={()=>row} testID={"cinema-track-"+index}/>
+      {gTrack(()=>row,()=>row.focused,()=>time,wide,"cinema-track-"+index)}
     </View>
     <View style={{width:gMenuWidth,justifyContent:"center"}}>{gStep("cinema-guide-"+index+"-menu","•••",unlessPanned(row.menu),"Options for "+title)}</View>
   </View>
@@ -243,6 +273,8 @@ function gBands(f: Guide, wide: boolean) {
 
 export const guideReturn = "direct";
 export const guideLayout = "backdrop";
+// The sections are the row of buttons across the top. Patina marks its place there.
+export const sectionMenu = "top";
 
 function gShelf(first: Guide, wide: boolean, read?: GuideRead) {
   const h=wide?110:94;
@@ -397,7 +429,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
         {playing()?<View style={{position:"absolute",top:2,right:2,backgroundColor:"#68EFCB",borderRadius:8,paddingHorizontal:6}}>
           {gLine("▶",12,gInk)}</View>:null}
       </View>
-      <TimelineRow theme={()=>gTime(!!shown()?.focused)} time={cursor} compact={()=>!wide} row={shown} testID={"cinema-track-"+index()}/>
+      {gTrack(shown,()=>!!shown()?.focused,cursor,wide,"cinema-track-"+index())}
       <Each of={[item()]} key={(p: Place)=>p.offer}>{(p)=>target(p())}</Each>
     </View>
     <View style={{width:gMenuWidth,justifyContent:"center"}}>
@@ -442,7 +474,7 @@ function chromeList(stamps: () => readonly GuideStamp[], keys: () => boolean, pr
         accessibilityState={state} ref={reveal.ref} onLayout={onLayout} onPress={press}
         style={pillArea}/>;
     };
-    return <View hoverStyle={{opacity:keys()?1:0.82}} activeStyle={{opacity:0.65}}
+    return <View testID={slot().id+"-face"} hoverStyle={{opacity:keys()?1:0.82}} activeStyle={{opacity:0.65}}
       style={{minHeight:44,minWidth:44,maxWidth:260,flexShrink:0,paddingHorizontal:13,
         borderRadius:22,alignItems:"center",justifyContent:"center",backgroundColor:background()}}>
       <Text accessibilityElementsHidden style={{pointerEvents:"none",color:color(),fontSize:15,
@@ -673,7 +705,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
       <Scroll testID="cinema-top-navigation" horizontal style={{flex:1,height:54}}
         contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
         {chromeList(stamps,keys,f=>(f.navigation ?? []).map((item,i)=>
-          chromePill("cinema-nav-"+i,item.label,item.selected ? f.now.run : item.run,{selected:item.selected})))}
+          chromePill("cinema-nav-"+i,item.label,item.selected ? f.now.run : item.run,gSection(f,i,item.selected))))}
       </Scroll>
     </View>
     <View style={{flex:1,minHeight:0,marginLeft:read().columnsWidth,paddingHorizontal:wide?24:10,paddingTop:10,gap:8}}>
