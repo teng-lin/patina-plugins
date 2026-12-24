@@ -1,8 +1,9 @@
-import { computed, effect, Image, Scroll, View, type ViewRef } from "nsh";
-import type { Command, Guide } from "patina-sdk";
-import { gText, gInk } from "./theme";
-import { type LiveGuide } from "./data";
+import { computed, effect, View, Image, Scroll } from "nsh";
+import type { ViewRef } from "nsh";
+import type { Guide, Command } from "patina-sdk";
+import { type LiveGuide } from "../../shared/guide";
 import { offerHit, livePill, liveControl } from "./controls";
+import { gInk, gText } from "./theme";
 
 // The slim rail: Home's menu without its labels, on Live TV and in Sports. It
 // takes the place of Patina's panel, so it lists every section of that panel.

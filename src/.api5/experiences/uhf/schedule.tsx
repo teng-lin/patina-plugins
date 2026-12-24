@@ -1,14 +1,16 @@
-import { computed, signal, untracked, Scroll, Text, View, windowSize } from "nsh";
+import { computed, untracked, View, windowSize, Text, signal, Scroll } from "nsh";
 import { createGuideInput } from "patina-sdk";
 import type { Guide } from "patina-sdk";
-import { gText, backSize, backLeft, backTop, rowGap, rowHeight, timelineTheme } from "./theme";
-import { gSummary, type Routed, type LiveGuide } from "./data";
+import { type LiveGuide, type Routed } from "../../shared/guide";
+import { panWatch } from "../../shared/touch";
 import { gPill, gControl, gStep, offerHit } from "./controls";
-import { byTouch, createGlide, glideStopper, panWatch } from "./touch";
-import { readSlot, slotBottom, besidePicture, aroundPicture, pictureButton } from "./picture";
-import { gHeading, airLines, liveBands } from "./timeline";
-import { scheduleNav, scheduleTools } from "./rail";
+import { gSummary } from "./data";
 import { mRow, mPhoto } from "./media";
+import { readSlot, slotBottom, besidePicture, aroundPicture, pictureButton } from "./picture";
+import { scheduleNav, scheduleTools } from "./rail";
+import { gText, backSize, backLeft, backTop, rowGap, rowHeight, timelineTheme } from "./theme";
+import { gHeading, airLines, liveBands } from "./timeline";
+import { byTouch, createGlide, glideStopper } from "./touch";
 
 export function renderSchedule(f: Guide, live?: LiveGuide) {
   const read = live ?? (()=>f);

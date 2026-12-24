@@ -1,7 +1,9 @@
-import { Scroll, Text, View, windowSize, type ViewRef } from "nsh";
-import type { Browse, Command, Control, Detail } from "patina-sdk";
-import { backLeft, backTop, tones, mFill } from "./theme";
+import { View, windowSize, Text, Scroll } from "nsh";
+import type { ViewRef } from "nsh";
+import type { Command, Control, Browse, Detail } from "patina-sdk";
+import { mWatched } from "../../shared/recordings";
 import { backChevron } from "./controls";
+import { backLeft, backTop, tones, mFill } from "./theme";
 
 // UHF's fixed palette: black canvas, smoked glass, white text and a white focus fill.
 export const mInk = "#000000";
@@ -324,10 +326,6 @@ export function mPercent(
   )
     return 0;
   return Math.max(1, Math.min(99, Math.floor((position / duration) * 100)));
-}
-
-export function mWatched(value: number) {
-  return value === 100 ? "Watched" : value ? `${value}% watched` : "";
 }
 
 export function mProgress(value: number) {

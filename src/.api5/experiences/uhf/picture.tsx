@@ -1,8 +1,8 @@
 import { computed, View, windowSize } from "nsh";
 import type { Guide } from "patina-sdk";
-import { gText, mFill } from "./theme";
-import { type LiveGuide } from "./data";
+import { type LiveGuide } from "../../shared/guide";
 import { gLine, offerHit } from "./controls";
+import { gText, mFill } from "./theme";
 
 // Patina lays the one video surface out in a corner and never moves it for a
 // page. Leave that rectangle clear and paint everything around it.

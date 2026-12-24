@@ -1,5 +1,6 @@
-import { computed, Text, View, windowSize } from "nsh";
-import type { Command, Control, Guide } from "patina-sdk";
+import { computed, View, windowSize, Text } from "nsh";
+import type { Guide } from "patina-sdk";
+import { type GuideItem, gJoin, gListing } from "../../shared/guide";
 import { gText, gMuted } from "./theme";
 
 export function gHash(text: string) {
@@ -7,18 +8,6 @@ export function gHash(text: string) {
   for (let i = 0; i < text.length; i++)
     hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
   return (hash ^ (hash >>> 13)) >>> 0;
-}
-
-export function gJoin(parts: readonly string[], separator = "  ·  ") {
-  return parts.filter(Boolean).join(separator);
-}
-
-// A guide gap still has a cursor interval and can tune live.
-// Only a visible programme has displayable airtime.
-export function gListing(row?: Guide["rows"][number]) {
-  return row?.state === "title" && row.title
-    ? row
-    : { title: "", timeSpan: "", live: false };
 }
 
 export function gSummary(read: () => Guide, wide: boolean, beside: boolean) {
@@ -75,55 +64,10 @@ export function airScale(time: string, wide: boolean) {
   return { lead, at, label, clip, halves: Array.from({ length: span / 30 }, (_, i) => i * 30) };
 }
 
-// Opening TV Guide is the host's route, not an offer about content. The host
-// owns its identity and withdraws it. Older hosts send none: then the button
-// follows each offer, as every other button does.
-export type Routed = Guide & { pageRoute?: Command };
-
-// Each schedule row has a single host-owned selection and an independent menu.
-// Recycle only the visual rows. Only a newly constructed hit node gets
-// the new commands. A pointer that went down on a retired node cannot retarget.
-export type LiveGuide = () => Guide;
-
-export type GuideItem = Guide["rows"][number];
-
 // Keys for visual rows only. Never look up an action, logo or permission by one.
 // Host ids must be opaque and valid for one lease. A missing, empty or repeated
 // id gets no identity: that row takes any free view and redraws, as today.
 export type RowId = string | undefined;
-
-// Groups and the rail are modal drawers when they take no column of the guide.
-// Pointers stop at the drawer. Assistive activation does not, so the guide
-// behind it leaves the accessibility tree and its commands do nothing.
-export const behindDrawer = (f: Guide) => f.columnsOpen && !f.columnsWidth;
-
-export const idle: Command = () => {};
-
-// The host draws a logo only for its own row object, so a quiet copy leads back to it.
-export const hostRow = new WeakMap<object, GuideItem>();
-
-export const quietRow = (row: GuideItem, hush: (run?: Command) => Command | undefined) => {
-  const quiet = { ...row, select: hush(row.select), menu: hush(row.menu) };
-  hostRow.set(quiet, row);
-  return quiet;
-};
-
-// Same labels, states and offered or absent commands, so nothing looks different.
-export function quietGuide(f: Guide): Routed {
-  const hush = (run?: Command) => run && idle;
-  const calm = (c: Control): Control => ({ ...c, run: hush(c.run) });
-  const maybe = (c?: Control) => c && calm(c);
-  return { ...f,
-    pageRoute: hush((f as Routed).pageRoute), toggleLayout: hush(f.toggleLayout), switchPage: hush(f.switchPage), home: hush(f.home),
-    openRail: hush(f.openRail), closeColumns: hush(f.closeColumns),
-    rowUp: hush(f.rowUp), rowDown: hush(f.rowDown), rowsUp: hush(f.rowsUp), rowsDown: hush(f.rowsDown),
-    earlier: hush(f.earlier), later: hush(f.later),
-    navigation: f.navigation?.map(item => ({ ...item, run: idle })),
-    addPlaylist: maybe(f.addPlaylist), favorites: maybe(f.favorites), allChannels: maybe(f.allChannels),
-    emptyAction: calm(f.emptyAction), menu: calm(f.menu), now: calm(f.now), groups: calm(f.groups),
-    preview: { ...f.preview, open: hush(f.preview.open) },
-    rows: f.rows.map(row => quietRow(row, hush)) };
-}
 
 // Patina sends a window of rows around the focus and moves that window, or the time,
 // one command at a time. Under a finger both follow the drag point by point:

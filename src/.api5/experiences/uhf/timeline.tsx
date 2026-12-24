@@ -1,10 +1,13 @@
-import { computed, effect, pixelRatio, untracked, Text, View, type ViewRef } from "nsh";
+import { computed, effect, untracked, View, Text, pixelRatio } from "nsh";
+import type { ViewRef } from "nsh";
 import { recycledKeys } from "patina-sdk";
 import type { Guide } from "patina-sdk";
-import { gSurface, gText, menuWidth, columnGap, stationWidth, rowHeight, type TimelineTheme, nowColor, mFill } from "./theme";
-import { gJoin, gListing, airScale, type LiveGuide, type GuideItem, hostRow } from "./data";
+import { type LiveGuide, type GuideItem, gJoin, gListing, hostRow } from "../../shared/guide";
+import { unlessPanned } from "../../shared/touch";
 import { gLine } from "./controls";
-import { unlessPanned, byTouch } from "./touch";
+import { airScale } from "./data";
+import { gSurface, gText, menuWidth, columnGap, stationWidth, rowHeight, type TimelineTheme, nowColor, mFill } from "./theme";
+import { byTouch } from "./touch";
 
 export function gHeading(read: () => Guide, wide: boolean, theme: TimelineTheme, drift: () => number, measure: (width: number) => void) {
   return (
@@ -114,6 +117,9 @@ export function airCells(row: () => GuideItem | undefined, index: number, time: 
   </View>;
 }
 
+// Each schedule row has a single host-owned selection and an independent menu.
+// Recycle only the visual rows. Only a newly constructed hit node gets
+// the new commands. A pointer that went down on a retired node cannot retarget.
 export function rowTarget(row: GuideItem | undefined, height: number) {
   if (!row) return null;
   const listing = gListing(row);

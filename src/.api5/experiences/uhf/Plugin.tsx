@@ -1,13 +1,14 @@
-import { platform, computed, effect, untracked, View, windowSize, type ViewRef } from "nsh";
+import { platform, computed, effect, untracked, View, windowSize } from "nsh";
+import type { ViewRef } from "nsh";
 import type { Guide, Views } from "patina-sdk";
-import { gInk, gText, gMuted } from "./theme";
-import { type LiveGuide, behindDrawer, quietGuide } from "./data";
+import { type LiveGuide, behindDrawer, quietGuide } from "../../shared/guide";
+import { mountedHome } from "./home";
+import { renderMedia } from "./media";
 import { pictureSlot, besidePicture } from "./picture";
 import { railButton, railFrame, type SectionRail } from "./rail";
-import { renderMedia } from "./media";
 import { renderRecordings } from "./recordings";
-import { mountedHome } from "./home";
 import { renderSchedule } from "./schedule";
+import { gInk, gText, gMuted } from "./theme";
 
 export const api = 5;
 export const extensionTheme = { background: gInk, text: gText, muted: gMuted, accent: gText } as const;

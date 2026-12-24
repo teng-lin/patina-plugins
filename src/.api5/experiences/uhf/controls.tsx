@@ -1,7 +1,7 @@
-import { cleanup, computed, effect, untracked, Image, Text, View, type ViewRef } from "nsh";
-import type { Command, Control, Guide } from "patina-sdk";
-import { gSurface, gText, gMuted, backSize, gInk, gLive } from "./theme";
-import { type Routed } from "./data";
+import { computed, effect, View, cleanup, Image, Text } from "nsh";
+import type { ViewRef } from "nsh";
+import type { Guide, Command, Control } from "patina-sdk";
+import { gInk, gSurface, gText, gMuted, gLive, backSize } from "./theme";
 
 // A frame can be replaced before its first layout.
 export function gReveal(focused: boolean) {
@@ -157,17 +157,6 @@ export function compactTab(id:string,label:string,icon:string | ReturnType<typeo
     {typeof icon==="string"?gLine(icon,20,color):icon}
     <View testID={focused?"uhf-nav-focus":undefined}>{gLine(label,13,color)}</View>
   </View>;
-}
-
-export function routeButton(read: () => Guide, offer: (f: Guide) => Command | undefined,
-                     draw: (run: Command, keys: () => boolean) => any) {
-  const run = computed(() => {
-    const f: Routed = read(), offered = offer(f);
-    return offered && (f.pageRoute ?? offered);
-  });
-  return <Each of={run() ? [run()!] : []} key={(command) => command}>
-    {(command) => untracked(() => draw(command(), () => read().keys))}
-  </Each>;
 }
 
 // Visuals stay mounted. Each offer still gets its own hit node, so a pointer

@@ -1,10 +1,13 @@
-import { effect, signal, untracked, Image, Scroll, Text, View, windowSize, type ViewRef, type ScrollRef } from "nsh";
+import { effect, untracked, View, windowSize, Image, Text, signal, Scroll } from "nsh";
+import type { ViewRef, ScrollRef } from "nsh";
 import type { Guide } from "patina-sdk";
-import { gText, gMuted, shelfGap, gInk, mFill } from "./theme";
-import { gHash, gJoin, gListing, type LiveGuide, nearby } from "./data";
-import { gReveal, gPill, gStep, gLine, gTile, compactTab, routeButton } from "./controls";
-import { unlessPanned, byTouch, createGlide, glideStopper, shelfWheel, panWatch } from "./touch";
+import { type LiveGuide, gJoin, gListing, routeButton } from "../../shared/guide";
+import { panWatch, unlessPanned } from "../../shared/touch";
+import { gReveal, gPill, gStep, gLine, gTile, compactTab } from "./controls";
+import { gHash, nearby } from "./data";
 import { mPhoto } from "./media";
+import { gInk, gText, gMuted, mFill, shelfGap } from "./theme";
+import { byTouch, createGlide, glideStopper, shelfWheel } from "./touch";
 
 export function homeFacts(f: Guide) {
   const { width, height } = windowSize();
