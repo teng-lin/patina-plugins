@@ -2,6 +2,7 @@
 // forced on, because the test driver cannot report a TV. Patina's own journey
 // tests cover which key does what.
 import { expect, open, test } from "nsh/test";
+import { tvFocusMap, tvMove, type TvFacts, type TvKey, type TvPlace } from "./focus";
 
 type App = Awaited<ReturnType<typeof open>>;
 const start = async (...scenes: string[]) => {
@@ -87,4 +88,53 @@ test("the keys named on the page follow the focus", async () => {
   expect(hint(app).startsWith("OK play here")).toBe(true);
   await app.press("id:set-name");
   expect(hint(app).startsWith("OK channel options")).toBe(true);
+});
+
+// The map itself, as data. Every combination of the facts a move depends on.
+const FACTS: TvFacts[] = (["live", "past", "upcoming", "none"] as const).flatMap((airing) =>
+  Array.from({ length: 32 }, (_, bits) => ({ airing, playing: !!(bits & 1), earlier: !!(bits & 2), later: !!(bits & 4),
+    before: !!(bits & 8), after: !!(bits & 16) })));
+const PAGES = Object.keys(tvFocusMap) as (keyof typeof tvFocusMap)[];
+const places = (page: keyof typeof tvFocusMap) => Object.keys(tvFocusMap[page]) as TvPlace[];
+const ARROWS: TvKey[] = ["up", "down", "left", "right"];
+// The places some press from `at` can lead to, itself included, within `presses`.
+const within = (page: keyof typeof tvFocusMap, at: TvPlace, presses: number, keys: TvKey[]) => {
+  const seen = new Set<TvPlace>([at]);
+  for (let n = 0; n < presses; n++) for (const from of [...seen]) for (const key of keys) for (const facts of FACTS) {
+    const to = tvMove(page, from, key, facts)?.to;
+    if (to) seen.add(to);
+  }
+  return seen;
+};
+
+test("arrows lead from each place on a page to all the others, and back", () => {
+  for (const page of PAGES) for (const at of places(page)) {
+    expect(page + at + [...within(page, at, 9, ARROWS)].sort().join()).toBe(page + at + places(page).sort().join());
+    // Three at most: Groups has a stop for a group's options on the way out.
+    for (const next of within(page, at, 1, ARROWS)) expect(page + at + next + within(page, next, 3, ARROWS).has(at)).toBe(page + at + next + "true");
+  }
+});
+
+test("OK and Back always do something, and no list wraps", () => {
+  for (const page of PAGES) for (const at of places(page)) for (const facts of FACTS) {
+    for (const key of ["ok", "back"] as const) expect(page + at + key + !!tvMove(page, at, key, facts)).toBe(page + at + key + "true");
+    for (const key of ARROWS) {
+      const move = tvMove(page, at, key, facts);
+      if (move?.step) expect(move.step < 0 ? facts.before : facts.after).toBe(true);
+      if (move?.time) expect(move.time < 0 ? facts.earlier : facts.later).toBe(true);
+    }
+  }
+});
+
+test("whatever the Menu key opens, OK opens somewhere on the same page", () => {
+  for (const page of PAGES) {
+    const acts = (key: TvKey) => places(page).flatMap((at) => FACTS.map((facts) => tvMove(page, at, key, facts)?.act)).filter(Boolean);
+    expect(page + acts("menu").filter((act) => !acts("ok").includes(act)).join()).toBe(page);
+  }
+});
+
+test("an earlier programme is a stop only while it can still be played", () => {
+  const facts = { airing: "live", playing: false, later: true, before: true, after: true } as const;
+  expect(tvMove("guide", "programme", "left", { ...facts, earlier: true })?.time).toBe(-1);
+  expect(tvMove("guide", "programme", "left", { ...facts, earlier: false })?.to).toBe("name");
 });
