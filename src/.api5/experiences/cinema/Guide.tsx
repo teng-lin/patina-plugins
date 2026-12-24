@@ -29,7 +29,7 @@ function Host() {
   const few = signal(false);
   const none = signal(false);
   const ids = computed(() => none() ? [] : Array.from({ length: COUNT }, (_, i) => i).filter((i) => !few() || i % 10 === 5));
-  const marathon = signal(false);
+  const marathon = signal(false), halves = signal(false);
   const log = signal<readonly string[]>([]);
   let frames = 0, opening = false;
   const control = { label: "", focused: false, selected: false, destructive: false };
@@ -66,10 +66,11 @@ function Host() {
     });
     const row = rows[at - first];
     return {
-      kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys() && !remote().active, time: clock(minute),
+      kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys() && !remote().active, time: halves() ? (Math.floor(minute / 60) % 12 || 12) + clock(minute).slice(-3) + (minute < 720 ? " AM" : " PM") : clock(minute),
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
       description: "", source: "", emptyMessage: none() ? "No favorite channels yet." : "", emptyAction: control, menu: control, groups: tv() ? { ...control, label: "Everything", run: did("groups", () => columns.set(true)) } : control,      now: { ...control, label: "Now", run: did("now", () => { if (tv()) cursor.set(OPENED); }) }, state: "ready", covered: covered(), columnsOpen: columns(), columnsWidth: 0,
-      preview: tv() ? { x: 720, y: 27, width: 192, height: 108, playing: playing() >= 0, focused: false, open: did("player", () => {}) }
+      preview: tv() ? { x: 720, y: 27, width: 192, height: 108, playing: playing() >= 0, focused: false, open: did("player", () => {}),
+          ...{ channel: playing() >= 0 ? "Station " + playing() : "" } }
         : { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
       ...(tv() ? { controls: { active: !columns() && (home() || remote().active), entry: remote().entry, keys: remote().keys,
         leave: did("leave", stay), root: (at: boolean) => did("root", () => opening || remote.set({ ...remote(), root: at && remote().active }))() } } : {}),
@@ -105,6 +106,7 @@ function Host() {
   const press: Record<string, () => void> = {
     // As after Right and Left: on the programme that is on, but hours before now.
     onair: () => { marathon.set(true); cursor.set(OPENED - 90); },
+    halves: () => halves.set(!halves()),
     tv: () => { tv.set(true); keys.set(true); }, days: () => days.set(!days()),
     ...Object.fromEntries([..."udlrombx"].map((name) => ["k" + name, key(name)])),
     burst: () => { for (let i = 0; i < 20; i++) key("d")(); },
@@ -148,12 +150,11 @@ const PAGES: Record<string, { places: number; draw: (at: number) => any }> = {
     seasons: [control("Season 1", at === 2)],
     episodes: [3, 4].map((i) => ({ ...control("Episode " + i, at === i), select: nowhere, completed: false, positionSecs: null, durationSecs: 2700 })),
   } as any) },
-  recordings: { places: 4, draw: (at) => views.recordings({
+  recordings: { places: 3, draw: (at) => views.recordings({
     kind: "recordings", theme, active: 0, offset: 30, total: 60, title: "Recordings", close: control("Back"), status: "", error: "", emptyMessage: "", requirements: "",
-    focusedTitle: "", focusedStatus: "", returnToPlayer: control("Return to playback", at === 3), previousPage: nowhere, nextPage: nowhere, actions: [],
-    // Return to playback keeps the first recording's mark below it.
+    focusedTitle: "", focusedStatus: "", returnToPlayer: control("Return to playback"), previousPage: nowhere, nextPage: nowhere, actions: [],
     items: [0, 1, 2].map((i) => ({ title: "Recording " + i, channelName: "Station " + i, statusKind: "done", statusLabel: "Recorded", dateLabel: "Today",
-      timeSpan: "19:00–20:00", durationSecs: 3600, reason: "", focused: at === i || (at === 3 && i === 0), busy: false, playing: false, select: nowhere, options: nowhere })),
+      timeSpan: "19:00–20:00", durationSecs: 3600, reason: "", focused: at === i, busy: false, playing: false, select: nowhere, options: nowhere })),
   } as any) },
   sports: { places: 6, draw: (at) => sports.render({
     width: 960, height: 520, columns: 2, accent: "#fff", main: "#fff", background: "#000", panel: "#000", back: nowhere,

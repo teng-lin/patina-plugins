@@ -794,7 +794,12 @@ function tMinuteOf(time: string) {
   const [, hour, minute, half] = label;
   return Number(minute) + 60 * (half ? Number(hour) % 12 + (/pm/i.test(half) ? 12 : 0) : Number(hour));
 }
-const tClock = (minute: number) => String(Math.floor((minute + 1440) / 60) % 24).padStart(2, "0") + ":" + String((minute + 1440) % 60).padStart(2, "0");
+const tHalves = (f: Guide) => /[ap]m$/i.test(f.time.trim());
+// In the viewer's own style, which the guide's time has.
+function tClock(f: Guide, minute: number) {
+  const hour = Math.floor((minute + 1440) / 60) % 24, rest = ":" + String((minute + 1440) % 60).padStart(2, "0");
+  return tHalves(f) ? (hour % 12 || 12) + rest + (hour < 12 ? " AM" : " PM") : String(hour).padStart(2, "0") + rest;
+}
 // How far the guide's own time is from now, in minutes. The offsets of a row count from there.
 function tAhead(f: Guide) {
   const at = tMinuteOf(f.time), now = new Date();
@@ -808,9 +813,9 @@ function tLeftOver(f: Guide, row?: Guide["rows"][number]) {
 
 // The focus map: in each place, what a key does. A key that is not listed stays.
 // The programmes themselves are the host's: Left at the earliest one gives "name".
-type TvMove = "previous" | "next" | "previous or menu" | "menu" | "inside" | "cards" | "button above" | "groups" | "programmes" | "options" | "run";
+type TvMove = "previous" | "next" | "previous or menu" | "menu" | "where it was" | "cards" | "button above" | "groups" | "programmes" | "options" | "run";
 const tFocus: Record<Exclude<TvZone, "rows">, Readonly<Record<string, TvMove>>> = {
-  menu: { u: "previous", d: "next", r: "inside", o: "run" }, // Back leaves the app.
+  menu: { u: "previous", d: "next", r: "where it was", o: "run" }, // Back leaves the app.
   acts: { l: "previous or menu", r: "next", d: "cards", o: "run", m: "options", b: "menu" },
   cards: { l: "previous or menu", r: "next", u: "button above", o: "run", m: "options", b: "menu" },
   name: { l: "groups", r: "programmes", u: "previous", d: "next", o: "options", m: "options", b: "groups" },
@@ -856,7 +861,9 @@ function tvGuide(read: GuideRead) {
     zone.set("rows");
     remoteOf(untracked(read))?.leave();
   }
+  let outside: TvZone = "cards";
   function openMenu() {
+    outside = lit() === "acts" ? "acts" : "cards";
     menuAt.set(Math.max(0, menu().findIndex(item => item.here)));
     zone.set("menu");
   }
@@ -881,7 +888,7 @@ function tvGuide(read: GuideRead) {
       case "next": return step(1);
       case "menu": return void openMenu();
       case "cards": return void zone.set("cards");
-      case "inside": return home() ? void zone.set("cards") : f.groups.run;
+      case "where it was": return home() ? void zone.set(outside) : f.groups.run;
       case "groups": return f.groups.run;
       case "programmes": return leave;
       case "options": return here()?.menu;
@@ -964,6 +971,8 @@ function tvGuide(read: GuideRead) {
     gListing(row).title || (f.state === "loading" ? "Getting your channels" : row ? "Live now" : f.emptyMessage || "No channels here");
   // The words for a list without channels are a sentence, not a name.
   const name = (f: Guide, row: Guide["rows"][number] | undefined, large: number, wide: number) => row
+    && large > 40 && title(f,row).length > 26
+    ? <Text testID="cinema-tv-title" style={{marginTop:8,fontSize:32,lineHeight:38,fontWeight:"800",color:gText,numberOfLines:2,textOverflow:"ellipsis"}}>{title(f,row)}</Text> : row
     ? <Text testID="cinema-tv-title" style={{...tOne,marginTop:large>40?10:4,fontSize:large,lineHeight:large+(large>40?6:8),fontWeight:"800",color:gText}}>{title(f,row)}</Text>
     : <Text testID="cinema-tv-title" style={{width:wide,fontSize:24,lineHeight:32,fontWeight:"700",color:gText,numberOfLines:3,textOverflow:"ellipsis"}}>{title(f,row)}</Text>;
   const about = (f: Guide, row?: Guide["rows"][number]) => gListing(row).title ? f.description : row ? "No programme times for this channel." : "";
@@ -976,10 +985,10 @@ function tvGuide(read: GuideRead) {
       style={{width:186,height:88,flexShrink:0,borderRadius:12,overflow:"hidden",paddingHorizontal:row.focused&&!on?10:12,paddingTop:row.focused&&!on?8:10,transform:on?[{scale:1.05}]:undefined,
         backgroundColor:fill(on,tCell),borderWidth:row.focused&&!on?2:0,borderColor:"#FFFFFF99"}}>
       <View style={{flexDirection:"row",alignItems:"center",gap:7,height:20}}>{logo(row,28,20)}
-        <Text style={{...tOne,flex:1,fontSize:14,color:ink(on,gMuted)}}>{row.channel}</Text>
-        {row.playing ? <Text style={{fontSize:12,color:ink(on)}}>▶</Text> : null}</View>
+        <Text style={{...tOne,flex:1,fontSize:14,color:ink(on,gMuted)}}>{row.channel}</Text></View>
+      {row.playing ? <Text style={{position:"absolute",right:11,bottom:4,fontSize:12,color:ink(on)}}>▶</Text> : null}
       <Text style={{...tOne,marginTop:9,fontSize:16,fontWeight:"600",color:ink(on)}}>{gListing(row).title || "Live now"}</Text>
-      {part ? <View style={{position:"absolute",left:12,right:12,bottom:10,height:3,borderRadius:2,backgroundColor:on?"#090C1340":"#FFFFFF33"}}>
+      {part ? <View style={{position:"absolute",left:12,right:row.playing?32:12,bottom:10,height:3,borderRadius:2,backgroundColor:on?"#090C1340":"#FFFFFF33"}}>
         <View style={{width:`${100*part}%`,height:3,borderRadius:2,backgroundColor:ink(on)}}/></View> : null}
     </View>;
   };
@@ -987,6 +996,8 @@ function tvGuide(read: GuideRead) {
   // It carries its own channel's name: the page names the focused one.
   const picture = (f: Guide) => {
     const {x, y, width, height, playing} = f.preview, row = f.rows.find(r => r.playing);
+    // It may be in another group. A host before 0.3.0 does not name it then.
+    const channel = (f.preview as {channel?: string}).channel || row?.channel;
     const paint = {position:"absolute",backgroundColor:gInk} as const;
     return [
       <View style={{...paint,left:0,right:0,top:0,height:y}}/>,
@@ -994,8 +1005,8 @@ function tvGuide(read: GuideRead) {
       <View style={{...paint,left:x+width,right:0,top:y,height}}/>,
       <View style={{...paint,left:0,right:0,top:y+height,bottom:0}}/>,
       <View testID="cinema-tv-picture" style={{position:"absolute",left:x,top:y,width,height,overflow:"hidden",justifyContent:"flex-end",backgroundColor:playing?undefined:tQuiet}}>
-        {playing && row ? <View style={{paddingHorizontal:10,paddingTop:14,paddingBottom:5,backgroundImage:"linear-gradient(to top, #090C13E0 0%, #090C1300 100%)"}}>
-          <Text style={{...tOne,fontSize:14,fontWeight:"600",color:gText}}>{"▶ " + row.channel}</Text></View> : null}</View>,
+        {playing && channel ? <View testID="cinema-tv-playing" style={{paddingHorizontal:10,paddingTop:14,paddingBottom:5,backgroundImage:"linear-gradient(to top, #090C13E0 0%, #090C1300 100%)"}}>
+          <Text style={{...tOne,fontSize:14,fontWeight:"600",color:gText}}>{"▶ " + channel}</Text></View> : null}</View>,
     ];
   };
   const homePage = () => {
@@ -1038,8 +1049,7 @@ function tvGuide(read: GuideRead) {
       return <View testID={"cinema-tv-cell-" + i + (p.first ? "" : "-" + Math.round(a))} style={{position:"absolute",left:tGrid+a*tMinute,top,width,height:tRow,borderRadius:8,overflow:"hidden",justifyContent:"center",paddingHorizontal:10,
         backgroundColor:fill(on,p.old?tQuiet:tCell)}}>
         {!on && p.live && now > a ? <View style={{position:"absolute",left:0,top:0,bottom:0,width:(now-a)*tMinute,backgroundColor:"#1F2C43"}}/> : null}
-        {width > 60 ? <Text style={{...tOne,fontSize:16,fontWeight:on?"700":"500",color:ink(on,p.old?gMuted:gText)}}>{(p.a < 0 ? "‹ " : "") + p.title}</Text>
-          : width > 14 ? <Text style={{marginLeft:-4,fontSize:16,color:ink(on,gMuted)}}>·</Text> : null}
+        {width > 60 ? <Text style={{...tOne,fontSize:16,fontWeight:on?"700":"500",color:ink(on,p.old?gMuted:gText)}}>{(p.a < 0 ? "‹ " : "") + p.title}</Text> : null}
       </View>;
     };
     return <View testID="cinema-tv-row" accessible role={row.select?"button":undefined} accessibilityLabel={gJoin([row.channel,gListing(row).title,gListing(row).timeSpan,row.playing?"Playing":""])}
@@ -1057,7 +1067,7 @@ function tvGuide(read: GuideRead) {
   const guidePage = () => {
     const f = read(), row = here(), at = Math.max(0, f.rows.findIndex(r => r.focused)), push = lit() === "menu" || (f.columnsOpen && !row) ? 224 : 0;
     const start = Math.max(0, Math.min(at - 3, f.rows.length - 7)), rows = f.rows.slice(start, start + 8);
-    const minute = tMinuteOf(f.time), lead = (minute ?? 0) % 30, ahead = tAhead(f), now = ahead === undefined ? -1 : lead - ahead, inside = now >= 0 && now < 90;
+    const minute = tMinuteOf(f.time), lead = (minute ?? 0) % 30, ahead = tAhead(f), now = ahead === undefined ? -1 : lead - ahead, inside = now >= 0 && now < 90, pill = tHalves(f) ? 76 : 58;
     const day = /·/.test(f.time) ? f.time.slice(0, f.time.lastIndexOf("·")).trim() : "";
     return <View testID="cinema-tv-page" style={{flex:1}}>
       {picture(f)}
@@ -1067,12 +1077,12 @@ function tvGuide(read: GuideRead) {
         <Text style={{fontSize:16,lineHeight:22,color:tSoft,numberOfLines:2,textOverflow:"ellipsis"}}>{about(f,row)}</Text></View>
       <View style={{position:"absolute",left:push,top:0,width:windowSize().width,height:windowSize().height}}>
         <Text style={{...tOne,position:"absolute",left:tLeft,top:143,width:170,fontSize:14,lineHeight:20,fontWeight:"600",color:tSoft}}>{"‹ " + (f.groups.label || "Groups")}</Text>
-        {[0,30,60].filter(t => row && minute !== undefined && !(inside && now - t > -9 && now - t < 6)).map(t => <Text testID={"cinema-tv-tick-"+t} style={{...tOne,position:"absolute",left:tGrid+2+t*tMinute,top:143,width:200,fontSize:14,lineHeight:20,color:gMuted}}>
-          {(t === 0 && day ? day + "  " : "") + tClock(minute! - lead + t)}</Text>)}
+        {[0,30,60].filter(t => row && minute !== undefined && !(inside && now - t > -(pill / 2 + 6) / tMinute && now - t < (pill / 2 + (tHalves(f) ? 58 : 42)) / tMinute)).map(t => <Text testID={"cinema-tv-tick-"+t} style={{...tOne,position:"absolute",left:tGrid+2+t*tMinute,top:143,width:200,fontSize:14,lineHeight:20,color:gMuted}}>
+          {(t === 0 && day ? day + "  " : "") + tClock(f, minute! - lead + t)}</Text>)}
         {inside && rows.length ? <View testID="cinema-tv-now" style={{position:"absolute",left:tGrid+now*tMinute-1,top:160,width:2,height:rows.length*tPitch+4,backgroundColor:gLive}}/> : null}
         {rows.map((r, i) => line(f, r, i, start + i))}
-        {inside && rows.length ? <View style={{position:"absolute",left:tGrid+now*tMinute-29,top:143,width:58,height:20,borderRadius:10,alignItems:"center",justifyContent:"center",backgroundColor:gLive}}>
-          <Text style={{fontSize:14,fontWeight:"700",color:gText}}>{tClock(minute! - (ahead ?? 0))}</Text></View> : null}
+        {inside && rows.length ? <View style={{position:"absolute",left:tGrid+now*tMinute-pill/2,top:143,width:pill,height:20,borderRadius:10,alignItems:"center",justifyContent:"center",backgroundColor:gLive}}>
+          <Text style={{fontSize:14,fontWeight:"700",color:gText}}>{tClock(f, minute! - (ahead ?? 0))}</Text></View> : null}
         {!rows.length && f.emptyAction.run ? <View style={{position:"absolute",left:tLeft,top:300}}>{button({id:"cinema-tv-empty",label:f.emptyAction.label||"Action",run:f.emptyAction.run},lit()==="rows")}</View> : null}
       </View>
       {rail()}
@@ -1940,7 +1950,6 @@ function renderRecordings(f: Recordings) {
   const id = "cinema-recordings";
   const { width, height } = windowSize();
   const narrow = width < 710;
-  const onReturn = onTv() && !!f.returnToPlayer?.focused;
   const range = f.items.length
     ? `${f.offset + 1}–${f.offset + f.items.length}`
     : "";
@@ -2020,7 +2029,8 @@ function renderRecordings(f: Recordings) {
                 compact: true,
               })
             : null}
-          {rControl(id + "-return", f.returnToPlayer, "Return to player")}
+          {/* A remote has no way to it yet. Back leads to the picture too. */}
+          {onTv() ? null : rControl(id + "-return", f.returnToPlayer, "Return to player")}
         </View>
       </View>
 
@@ -2192,7 +2202,7 @@ function renderRecordings(f: Recordings) {
             ]
               .filter(Boolean)
               .join(" · ");
-            const itemId = id + "-" + index, lit = item.focused && !onReturn;
+            const itemId = id + "-" + index, lit = item.focused;
             const reveal = rAfterLayout(lit);
             const tileBg = rJewelColor(item.channelName || item.title);
             const initials = rInitials(item.channelName || item.title);
@@ -2352,7 +2362,7 @@ function renderRecordings(f: Recordings) {
                 </View>
 
                 {onTv() ? (item.options && lit && !f.actions.length
-                  ? <Text style={{ fontSize: 15, fontWeight: "700", color: "#090C13", flexShrink: 0 }}>{"Options  ›"}</Text> : null)
+                  ? <Text style={{ fontSize: 15, fontWeight: "700", color: "#090C13", flexShrink: 0 }}>Hold OK for options</Text> : null)
                   : item.options
                   ? rPill({
                       id: itemId + "-options",

@@ -589,6 +589,34 @@ test("television: Back leaves from the menu at once after another page", async (
   expect(app.texts()).toContain("gone");
 });
 
+test("television: the menu gives back the button it was opened from", async () => {
+  const app = await television("home");
+  await send(app, "u");
+  const button = lit(app);
+  await send(app, "l");
+  expect(at(app)).toBe("menu-home");
+  await send(app, "r");
+  expect(lit(app)).toBe(button);
+});
+
+test("television: the picture names its channel also from another group", async () => {
+  for (const page of ["home", "guide"] as const) {
+    const app = await television(page);
+    await send(app, page === "home" ? "ro" : "do");
+    expect(app.texts()).toContain("▶ Station 1");
+    await app.press("id:do-few");
+    expect(app.texts()).toContain("▶ Station 1");
+  }
+});
+
+test("television: the ruler has the viewer's own clock", async () => {
+  const app = await television("guide");
+  expect(app.texts()).toContain("19:30");
+  await app.press("id:do-halves");
+  expect(app.texts()).toContain("7:30 PM");
+  expect(app.texts()).toContain("7:15 PM");
+});
+
 test("television: a list without channels says so, and one Left opens the groups", async () => {
   const app = await television("guide");
   await app.press("id:do-none");
