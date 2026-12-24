@@ -3,6 +3,11 @@ import { createGuideInput, recycledKeys, TimelineRow, TimelineRuler } from "pati
 import type { Browse, Command, Control, Detail, Guide, Recordings, Theme, Views } from "patina-sdk";
 export const api = 5;
 
+// A television. Back, the arrows and the pages that follow the focus do there
+// what a mouse has buttons for, so those buttons are not drawn. Everything else
+// that is drawn can be lit.
+const onTv = () => platform.idiom === "tv";
+
 const gInk = "#090C13";
 const gSurface = "#192334";
 const gText = "#FFFFFF";
@@ -1319,6 +1324,7 @@ type mPillProps = {
 // White fill means focused only. A selected pill is lighter glass, so the two never look alike.
 function mPill({ id, label, name, run, focused, selected, destructive, large, wide }: mPillProps) {
   if (!run && !label) return null;
+  const bright = focused || large && !destructive && !onTv();
   const reveal = mReveal(focused);
   return (
     <View
@@ -1340,14 +1346,14 @@ function mPill({ id, label, name, run, focused, selected, destructive, large, wi
         borderWidth: 1,
         borderRadius: 27,
         borderColor: focused ? mText : mLine,
-        backgroundColor: focused || large && !destructive ? "#68EFCB" : selected ? mPicked : mGlass,
+        backgroundColor: bright ? "#68EFCB" : selected ? mPicked : mGlass,
         alignItems: "center",
         justifyContent: "center",
       }}
     >
       <Text
         style={{
-          color: focused || large && !destructive ? (destructive ? "#9E1B12" : mInk) : !run ? mDim : destructive ? mRed : mText,
+          color: bright ? (destructive ? "#9E1B12" : mInk) : !run ? mDim : destructive ? mRed : mText,
           fontSize: large ? 19 : 16,
           fontWeight: focused || selected || large ? "600" : "500",
           numberOfLines: 1,
@@ -1375,11 +1381,11 @@ function mAction(id: string, control?: Control, fallback?: string, large?: boole
 }
 
 function mStep(id: string, label: string, run?: Command) {
-  return run ? mPill({ id, label, run }) : null;
+  return run && !onTv() ? mPill({ id, label, run }) : null;
 }
 
 function mPager(id: string, previous?: Command, next?: Command) {
-  return previous || next ? (
+  return (previous || next) && !onTv() ? (
     <View style={mRow}>
       {mStep(id + "-previous", "‹ Previous", previous)}
       {mStep(id + "-next", "Next ›", next)}
@@ -1420,7 +1426,7 @@ function mTop(id: string, label: string, close: Control) {
   const text = close.label || (close.run ? "‹ Back" : "");
   return (
     <>
-      {mPill({ ...close, id: id + "-close", label: text, name: text === "‹" ? "Back" : text })}
+      {onTv() ? null : mPill({ ...close, id: id + "-close", label: text, name: text === "‹" ? "Back" : text })}
       <View style={{ marginHorizontal: 8 }}>{mTitle(label, 24)}</View>
     </>
   );
@@ -1531,27 +1537,27 @@ function mBrowse(f: Browse, faces?: readonly CardFace[]) {
     <View testID={id} style={{ width:windowSize().width, height:windowSize().height, minHeight:0, backgroundColor:mInk }}>
       {mBackdrop(poster)}
       {/* Keep browse navigation mounted above the scrolling shelf. */}
-      <View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:small?12:24,paddingTop:10,paddingBottom:8,gap:10}}>
+      <View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:onTv()?40:small?12:24,paddingTop:onTv()?27:10,paddingBottom:8,gap:10}}>
         {mTop(id, f.kind === "movies" ? "Movies" : "Shows", f.close)}
         {!small?<View style={{flex:1}}/>:null}
         {!small?f.tabs.map((tab,index)=>mAction(id+"-tab-"+index,tab)):null}
         {!small?f.tools.map((tool,index)=>mAction(id+"-tool-"+index,tool)):null}
       </View>
-      {small?<Scroll horizontal style={{height:50,flexShrink:0}} contentStyle={{paddingHorizontal:12,flexDirection:"row",gap:7}}>
+      {small?<Scroll horizontal style={{height:50,flexShrink:0}} contentStyle={{paddingHorizontal:onTv()?48:12,flexDirection:"row",gap:7}}>
          {f.tools.map((tool,index)=>mAction(id+"-tool-"+index,tool))}
          {f.tabs.map((tab,index)=>mAction(id+"-tab-"+index,tab))}
       </Scroll>:null}
       {f.heroTitle && windowSize().height >= 450 ? (
-        <View style={{flexDirection:"row",alignItems:"center",flexShrink:0,paddingHorizontal:small?14:32,paddingVertical:windowSize().height<650?6:18,gap:10}}>
+        <View style={{flexDirection:"row",alignItems:"center",flexShrink:0,paddingHorizontal:onTv()?48:small?14:32,paddingVertical:windowSize().height<650?6:18,gap:10}}>
           <View style={{flex:1,minWidth:0,gap:4}}>
             {windowSize().height>=780?gLine(f.kind==="movies"?"CINEMA   /   MOVIES":"CINEMA   /   SERIES",14,"#68EFCB"):null}
             {mTitle(f.heroTitle,small?24:windowSize().height<780?34:46,1)}
-            {f.heroMetadata ? gLine(f.heroMetadata,small?13:16,mSoft) : null}
+            {f.heroMetadata ? gLine(f.heroMetadata,small&&!onTv()?13:16,mSoft) : null}
           </View>
-          {picked?.select ? mPill({id:id+"-feature",label:"View details",run:picked.select,focused:true}) : null}
+          {picked?.select && !onTv() ? mPill({id:id+"-feature",label:"View details",run:picked.select,focused:true}) : null}
         </View>
       ) : null}
-      <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingHorizontal: small?14:32, paddingTop: 6, paddingBottom: 24, gap: small?8:14 }}>
+      <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingHorizontal: onTv()?48:small?14:32, paddingTop: 6, paddingBottom: onTv()?32:24, gap: small?8:14 }}>
         {f.searchVisible ? mNote("Search is open") : null}
         {f.heroTitle && windowSize().height<450 ? mTitle(f.heroTitle,22,1):null}
         {progress>0 && progress<100 ? mProgress(progress):null}
@@ -1583,7 +1589,7 @@ function mBrowse(f: Browse, faces?: readonly CardFace[]) {
         <View style={mRow}>
           {mAction(id + "-empty-action", f.emptyAction)}
           {f.retry?.run ? mAction(id + "-retry", f.retry, "Retry") : null}
-          {f.loadMore?.run ? mAction(id + "-load-more", f.loadMore, "Load more") : null}
+          {f.loadMore?.run && !onTv() ? mAction(id + "-load-more", f.loadMore, "Load more") : null}
         </View>
       </Scroll>
     </View>
@@ -1593,6 +1599,7 @@ function mBrowse(f: Browse, faces?: readonly CardFace[]) {
 function mEpisode(id: string, episode: Detail["episodes"][number], index: number) {
   const reveal = mReveal(episode.focused);
   const value = mPercent(episode.completed, episode.positionSecs, episode.durationSecs);
+  const lit = onTv() ? "#68EFCB" : mText;
   return (
     <View
       ref={reveal.ref}
@@ -1601,8 +1608,8 @@ function mEpisode(id: string, episode: Detail["episodes"][number], index: number
         width: 272,
         borderWidth: 3,
         borderRadius: 18,
-        borderColor: episode.focused ? mText : episode.selected ? "#FFFFFF80" : "#00000000",
-        backgroundColor: episode.focused ? mText : mCaption,
+        borderColor: episode.focused ? lit : episode.selected ? "#FFFFFF80" : "#00000000",
+        backgroundColor: episode.focused ? lit : mCaption,
         overflow: "hidden",
       }}
     >
@@ -1613,11 +1620,12 @@ function mEpisode(id: string, episode: Detail["episodes"][number], index: number
         accessibilityLabel={episode.label}
         accessibilityState={{ selected: episode.selected }}
         hoverStyle={{opacity:0.84}} activeStyle={{opacity:0.64}} onPress={episode.select ?? episode.run}
+        style={onTv() && episode.focused ? { backgroundColor: lit } : undefined}
       >
         {mCardArt(index, value)}
         {mCardText(episode.label, value, episode.focused)}
       </View>
-      {episode.select && episode.run ? (
+      {episode.select && episode.run && !onTv() ? (
         <View style={{ paddingHorizontal: 12, paddingBottom: 12, alignItems: "flex-start" }}>
           {mPill({ id: id + "-play", label: "Play", name: "Play " + episode.label, run: episode.run })}
         </View>
@@ -1633,9 +1641,9 @@ function mDetail(f: Detail) {
   return (
     <View testID={id + "-detail"} style={{ flex: 1, minHeight: 0, backgroundColor: mInk }}>
       {mBackdrop(f.kind === "movies" ? 4 : 5)}
-      <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingHorizontal: small?14:32, paddingTop: 20, paddingBottom: 32, gap: 20 }}>
+      <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingHorizontal: onTv()?48:small?14:32, paddingTop: onTv()?27:20, paddingBottom: 32, gap: 20 }}>
         <View style={mRow}>{mTop(id, f.kind === "movies" ? "Movies" : "Shows", f.close)}</View>
-        <View style={{ width: "100%", maxWidth: 560, paddingTop: f.kind === "movies" ? 150 : 60, gap: 12 }}>
+        <View style={{ width: "100%", maxWidth: 560, paddingTop: onTv() ? 40 : f.kind === "movies" ? 150 : 60, gap: 12 }}>
           {mTitle(f.title, windowSize().width < 720 ? 34 : 56, 3)}
           {mNote(f.metadata)}
           {mBody(f.plot)}
@@ -1644,7 +1652,7 @@ function mDetail(f: Detail) {
         </View>
         {f.actions.length ? (
           <View style={{ ...mRow, gap: 12, width: "100%", maxWidth: 520 }}>
-            {f.actions.map((control, index) => mAction(id + "-action-" + index, control, undefined, true, index === 0))}
+            {f.actions.map((control, index) => mAction(id + "-action-" + index, control, undefined, true, index === 0 && !onTv()))}
           </View>
         ) : null}
         {f.seasons.length || f.previousSeason || f.nextSeason ? (
@@ -1913,6 +1921,7 @@ function renderRecordings(f: Recordings) {
   const id = "cinema-recordings";
   const { width, height } = windowSize();
   const narrow = width < 710;
+  const onReturn = onTv() && !!f.returnToPlayer?.focused;
   const range = f.items.length
     ? `${f.offset + 1}–${f.offset + f.items.length}`
     : "";
@@ -1932,8 +1941,8 @@ function renderRecordings(f: Recordings) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          paddingHorizontal: narrow?12:28,
-          paddingTop:narrow?10:22,
+          paddingHorizontal: onTv()?48:narrow?12:28,
+          paddingTop:onTv()?27:narrow?10:22,
           flexWrap:"wrap",paddingBottom:narrow?8:16,
           gap:narrow?8:16,
           borderBottomWidth: 1,
@@ -1941,7 +1950,7 @@ function renderRecordings(f: Recordings) {
           backgroundColor: rColors.bg,
         }}
       >
-        {rControl(id + "-close", f.close, "‹ Back")}
+        {onTv() ? null : rControl(id + "-close", f.close, "‹ Back")}
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
           <Text
             accessible
@@ -1976,7 +1985,7 @@ function renderRecordings(f: Recordings) {
             gap: 8,
           }}
         >
-          {f.previousPage
+          {f.previousPage && !onTv()
             ? rPill({
                 id: id + "-previous",
                 label: "‹ Previous",
@@ -1984,7 +1993,7 @@ function renderRecordings(f: Recordings) {
                 compact: true,
               })
             : null}
-          {f.nextPage
+          {f.nextPage && !onTv()
             ? rPill({
                 id: id + "-next",
                 label: "Next ›",
@@ -1998,7 +2007,7 @@ function renderRecordings(f: Recordings) {
 
       <Scroll
         style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ paddingHorizontal: narrow?12:28, paddingVertical: 20, gap: 16 }}
+        contentStyle={{ paddingHorizontal: onTv()?48:narrow?12:28, paddingVertical: onTv()?27:20, gap: 16 }}
       >
         {f.error ? (
           <View
@@ -2164,15 +2173,15 @@ function renderRecordings(f: Recordings) {
             ]
               .filter(Boolean)
               .join(" · ");
-            const itemId = id + "-" + index;
-            const reveal = rAfterLayout(item.focused);
+            const itemId = id + "-" + index, lit = item.focused && !onReturn;
+            const reveal = rAfterLayout(lit);
             const tileBg = rJewelColor(item.channelName || item.title);
             const initials = rInitials(item.channelName || item.title);
             const tone = rStatusTone(
               item.statusKind,
               item.playing,
               item.busy,
-              item.focused,
+              lit,
             );
 
             return (
@@ -2187,10 +2196,10 @@ function renderRecordings(f: Recordings) {
                   paddingVertical: 12,
                   borderRadius: 16,
                   borderWidth: 2,
-                  borderColor: item.focused
+                  borderColor: lit
                     ? rColors.cardFocused
                     : rColors.borderSubtle,
-                  backgroundColor: item.focused
+                  backgroundColor: lit
                     ? rColors.cardFocused
                     : rColors.card,
                 }}
@@ -2207,6 +2216,7 @@ function renderRecordings(f: Recordings) {
                     flex: 1,
                     minWidth: 0,
                     minHeight: 56,
+                    backgroundColor: onTv() && lit ? rColors.cardFocused : undefined,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 16,
@@ -2246,7 +2256,7 @@ function renderRecordings(f: Recordings) {
                         style={{
                           flex: narrow?undefined:1,
                           minWidth: 0,
-                          color: item.focused
+                          color: lit
                             ? rColors.cardFocusedText
                             : rColors.text,
                           fontSize: narrow?17:19,
@@ -2295,7 +2305,7 @@ function renderRecordings(f: Recordings) {
                     {subtitle ? (
                       <Text
                         style={{
-                          color: item.focused
+                          color: lit
                             ? rColors.cardFocusedSub
                             : rColors.secondary,
                           fontSize: 14,
@@ -2309,7 +2319,7 @@ function renderRecordings(f: Recordings) {
                     {item.reason ? (
                       <Text
                         style={{
-                          color: item.focused
+                          color: lit
                             ? rColors.cardFocusedSub
                             : rColors.muted,
                           fontSize: 13,
@@ -2322,14 +2332,16 @@ function renderRecordings(f: Recordings) {
                   </View>
                 </View>
 
-                {item.options
+                {onTv() ? (item.options && lit && !f.actions.length
+                  ? <Text style={{ fontSize: 15, fontWeight: "700", color: "#090C13", flexShrink: 0 }}>{"Options  ›"}</Text> : null)
+                  : item.options
                   ? rPill({
                       id: itemId + "-options",
                       label: "Options",
                       accessibleName: "Options for " + item.title,
                       run: item.options,
                       compact: true,
-                      onLight: item.focused,
+                      onLight: lit,
                     })
                   : null}
               </View>
@@ -2393,17 +2405,21 @@ type Screen = Readonly<{
   background: string;
   panel: string;
   back: () => void;
+  // Only on a television: "cards", "watch", "details", or a place of Patina's.
+  focus?: string;
 }>;
 function renderSports(s: Screen) {
   const pick = s.games.find(g=>g.active) ?? s.games[0];
   const compact = s.width < 640 || s.height < 500;
   const cols = Math.max(1,s.columns);
   const rows = Array.from(new Set(s.games.map(g=>g.slotRow))).sort((a,b)=>a-b);
-  const mint = "#68EFCB";
+  const mint = "#68EFCB", tv = s.focus !== undefined, onAir = tv ? "#FF7A86" : mint, side = tv ? 48 : compact ? 12 : 28;
+  // One place is lit: a game, or on a television one of its buttons.
+  const here = (g: Game) => g.active && (!tv || s.focus === "cards");
   function teams(g:Game,hero=false) {
     const size=hero?(compact?38:72):(compact?26:42);
     const pair=g.sides?.length===2 && g.sides.some(side=>!!side.badge);
-    const ink=hero||!g.active?"#FFFFFF":mInk;
+    const ink=hero||!here(g)?"#FFFFFF":mInk;
     return pair?<View style={{flexDirection:"row",alignItems:"center",gap:compact?6:12}}>
       {g.sides?.map(side=><View style={{flex:1,minWidth:0,alignItems:"center",gap:4}}>
         <View style={{height:size,justifyContent:"center"}}>
@@ -2423,27 +2439,27 @@ function renderSports(s: Screen) {
   }
   return <View testID="sports-desk" style={{width:s.width,height:s.height,backgroundColor:mInk}}>
     <View testID="cinema-sports" style={{flex:1}}>
-      <View style={{padding:compact?12:28,paddingTop:compact?12:32,paddingBottom:compact?14:44,gap:compact?9:Math.min(95,s.height*0.09),overflow:"hidden"}}>
+      <View style={{padding:side,paddingTop:tv?27:compact?12:32,paddingBottom:compact?14:44,gap:compact?9:Math.min(95,s.height*0.09),overflow:"hidden"}}>
         <View accessible={false} style={{...mFill,pointerEvents:"none"}}>
           <View style={{...mFill,backgroundImage:"linear-gradient(to right, #14283A 0%, #1B7565 100%)"}}/>
           <View style={{...mFill,backgroundImage:"linear-gradient(to right, #090C13F7 0%, #090C13BE 44%, #090C1322 100%)"}}/>
           <View style={{...mFill,backgroundImage:"linear-gradient(to bottom, #090C1300 25%, #090C13 100%)"}}/>
         </View>
         <View style={{flexDirection:"row",alignItems:"center",gap:16}}>
-          {button("sports-corner-back","‹  Sports",s.back)}
-          {gLine(s.games.filter(g=>g.live).length+" live",15,mint)}
+          {tv ? <Text style={{fontSize:24,fontWeight:"600",color:"#FFFFFF"}}>Sports</Text> : button("sports-corner-back","‹  Sports",s.back)}
+          {gLine(s.games.filter(g=>g.live).length+" live",15,onAir)}
         </View>
         {pick?<View testID="sports-focused-event" style={{gap:14}}>
-          {gLine(label(pick),compact?13:16,mint)}
+          {gLine(label(pick),compact?13:16,onAir)}
           {teams(pick,true)}
           <View style={{flexDirection:"row",gap:10,alignItems:"center"}}>
-            {pick.live&&pick.feedCount>0?button("cinema-watch","Watch live",pick.watch,true):null}
-            {button("cinema-details","Details",pick.details,!pick.live||!pick.feedCount)}
+            {pick.live&&pick.feedCount>0?button("cinema-watch","Watch live",pick.watch,!tv||s.focus==="watch"):null}
+            {button("cinema-details","Details",pick.details,tv?s.focus==="details":!pick.live||!pick.feedCount)}
           </View>
         </View>:gLine("No events in this group",18)}
       </View>
       <Scroll style={{flex:1,minHeight:0}}>
-        <View style={{gap:10,padding:compact?10:24}}>
+        <View style={{gap:10,padding:tv?48:compact?10:24,paddingTop:tv?10:undefined}}>
           {rows.map(row=><View style={{flexDirection:"row",gap:10}}>
             {Array.from({length:cols},(_,col)=>{
               const g=s.games.find(item=>item.slotRow===row&&item.slotCol===col);
@@ -2452,10 +2468,10 @@ function renderSports(s: Screen) {
               return <View ref={r.ref} onLayout={r.onLayout} testID={g.id} accessible role="button"
                 accessibilityLabel={g.title+", "+label(g)} hoverStyle={{opacity:0.84}} activeStyle={{opacity:0.64}} onPress={g.live?g.watch:g.details}
                 onLongPress={g.details} onContextMenu={g.details}
-                style={{flex:1,minWidth:0,minHeight:compact?132:168,justifyContent:"space-between",borderRadius:14,padding:compact?10:18,gap:9,backgroundColor:g.active?mint:"#162030"}}>
-                {gLine(label(g),13,g.active?"#153932":g.live?mint:"#B5C4D9")}
+                style={{flex:1,minWidth:0,minHeight:compact?132:168,justifyContent:"space-between",borderRadius:14,padding:compact?10:18,gap:9,backgroundColor:here(g)?mint:"#162030",borderWidth:tv?2:0,borderColor:g.active&&!here(g)?"#FFFFFF99":"#162030"}}>
+                {gLine(label(g),tv?15:13,here(g)?"#153932":g.live?onAir:"#B5C4D9")}
                 {teams(g)}
-                {gLine(g.feedCount?g.feedCount+(g.feedCount===1?" channel":" channels"):"Details",14,g.active?"#153932":"#BDD0DC")}
+                {gLine(g.feedCount?g.feedCount+(g.feedCount===1?" channel":" channels"):"Details",tv?15:14,here(g)?"#153932":"#BDD0DC")}
               </View>;
             })}
           </View>)}

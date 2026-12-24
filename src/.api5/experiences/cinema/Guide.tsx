@@ -1,8 +1,8 @@
 // Synthetic long list for Cinema's timeline. It keeps the player's contract:
 // nine rows around one place, and commands that die with their frame.
-import { computed, mount, signal, Text, View } from "nsh";
+import { computed, mount, signal, Text, View, platform } from "nsh";
 import type { Guide } from "patina-sdk";
-import { mountedGuide } from "./Plugin";
+import { mountedGuide, sports, views } from "./Plugin";
 
 const COUNT = 60, HALF = 30;
 const OPENED = new Date().getHours() * 60 + new Date().getMinutes();
@@ -117,4 +117,50 @@ function Host() {
     <View style={{ flex: 1 }} onTouchStartCapture={late() ? (e) => e.stopPropagation() : undefined}>{mountedGuide(read)}</View>
   </View>;
 }
-mount(Host);
+
+// Cinema's other pages on a television, with the focus on each place the player
+// can give it (stores/vod.rs, recordings.rs and sports.rs), one at a time.
+const nowhere = () => {}, theme = { accent: "#a7d8ff", background: "#172331", text: "#ffffff", muted: "#b0b8c0" };
+const control = (label: string, focused = false, run: (() => void) | undefined = nowhere) => ({ label, run, focused, selected: false, destructive: false });
+const PAGES: Record<string, { places: number; draw: (at: number) => any }> = {
+  movies: { places: 11, draw: (at) => views.movies({
+    kind: "movies", page: "browse", theme, columns: 3, hasMore: true, offset: 60, total: 90,
+    cards: [0, 1, 2, 3, 4, 5].map((i) => ({ title: "Film " + i, isSeries: false, focused: at === i, completed: false, select: nowhere })),
+    tools: [control("Search", at === 6), control("Sort", at === 7)], source: control("All playlists", at === 8), category: control("Drama", at === 9),
+    retry: control("Retry", at === 10), tabs: [], close: control("Back"), previousCategory: nowhere, nextCategory: nowhere, previousPage: nowhere, nextPage: nowhere,
+    loadMore: control("Load more"), heroTitle: "Film", heroMetadata: "2021", status: "", searchVisible: false, loading: false, empty: false, emptyText: "", emptyAction: { ...control(""), run: undefined },
+  } as any) },
+  shows: { places: 5, draw: (at) => views.shows({
+    kind: "shows", page: "detail", theme, title: "Generated Voyage", metadata: "2 seasons", plot: "A synthetic plot.", close: control("Back"),
+    actions: [control("Play", at === 0), control("Trailer", at === 1)], status: "", statusKind: "", focusArea: "actions", completed: false,
+    previousSeason: nowhere, nextSeason: nowhere, previousPage: nowhere, nextPage: nowhere,
+    seasons: [control("Season 1", at === 2)],
+    episodes: [3, 4].map((i) => ({ ...control("Episode " + i, at === i), select: nowhere, completed: false, positionSecs: null, durationSecs: 2700 })),
+  } as any) },
+  recordings: { places: 4, draw: (at) => views.recordings({
+    kind: "recordings", theme, active: 0, offset: 30, total: 60, title: "Recordings", close: control("Back"), status: "", error: "", emptyMessage: "", requirements: "",
+    focusedTitle: "", focusedStatus: "", returnToPlayer: control("Return to playback", at === 3), previousPage: nowhere, nextPage: nowhere, actions: [],
+    // Return to playback keeps the first recording's mark below it.
+    items: [0, 1, 2].map((i) => ({ title: "Recording " + i, channelName: "Station " + i, statusKind: "done", statusLabel: "Recorded", dateLabel: "Today",
+      timeSpan: "19:00–20:00", durationSecs: 3600, reason: "", focused: at === i || (at === 3 && i === 0), busy: false, playing: false, select: nowhere, options: nowhere })),
+  } as any) },
+  sports: { places: 6, draw: (at) => sports.render({
+    width: 960, height: 520, columns: 2, accent: "#fff", main: "#fff", background: "#000", panel: "#000", back: nowhere,
+    focus: at < 4 ? "cards" : at === 4 ? "watch" : "details",
+    games: [0, 1, 2, 3].map((i) => ({ slotRow: Math.floor(i / 2), slotCol: i % 2, id: "game-" + i, title: "Team A" + i + " - Team B" + i, competition: "Synthetic League",
+      active: i === (at < 4 ? at : 0), live: true, followed: false, feedCount: 2, startLabel: "19:00", watch: nowhere, details: nowhere })),
+  } as any) },
+};
+function Page() {
+  const name = signal(""), at = signal(0);
+  return <View style={{ flex: 1 }}>
+    <View style={{ flexDirection: "row", height: 1 }}>
+      {Object.keys(PAGES).map((page) => <View testID={"page-" + page} style={{ width: 10 }} onPress={() => { name.set(page); at.set(0); }} />)}
+      <View testID="page-tv" style={{ width: 10 }} onPress={() => { Object.defineProperty(platform, "idiom", { value: "tv", configurable: true }); }} />
+      <View testID="page-next" style={{ width: 10 }} onPress={() => at.set(at() + 1)} />
+      <Text testID="page-places">{"places " + (PAGES[name()]?.places ?? 0) + " " + platform.idiom}</Text>
+    </View>
+    <View style={{ flex: 1 }}>{() => PAGES[name()]?.draw(at()) ?? <Host />}</View>
+  </View>;
+}
+mount(Page);

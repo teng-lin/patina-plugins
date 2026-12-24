@@ -527,6 +527,7 @@ test("television: what is lit stays inside the safe area", async () => {
     const app = await television(page);
     const inside = () => {
       const now = lit(app);
+      if (!now && !groupsOpen(app)) throw new Error("nothing is lit");
       if (!now) return;
       const b = box(app, "cinema-tv-" + now);
       // A programme may run on past the right edge. Its text starts inside.
@@ -577,3 +578,25 @@ test("only a television's host brings its view", async () => {
     expect(app.count("id:cinema-guide-groups-face")).toBe(1);
   }
 });
+
+for (const page of ["movies", "shows", "recordings", "sports"]) {
+  test(`television ${page}: every button that is drawn can be lit, one at a time`, async () => {
+    const app = await open("./App.tsx", { width: 960, height: 540, platform: "linux", clock: { time } });
+    await app.press("id:page-tv");
+    await app.press("id:page-" + page);
+    const places = Number(/places (\d+) tv/.exec(app.texts().find((t) => t.startsWith("places"))!)![1]);
+    const ids = () => range(app.count("role:button")).map((i) => "role:button >> nth=" + i).filter((q) => app.layout(q)!.height > 1);
+    const lights = () => ids().map((q, i) => MINT.test(String(app.viewStyle(q)?.backgroundColor)) ? i : -1).filter((i) => i >= 0);
+    const seen = new Set<number>();
+    for (const _ of range(places)) {
+      const now = lights();
+      if (now.length !== 1) throw new Error(now.length + " buttons are lit at once: " + now.join());
+      const b = app.layout(ids()[now[0]!]!)!;
+      if (b.x < 40) throw new Error("outside the safe area at " + b.x);
+      now.forEach((i) => seen.add(i));
+      await app.press("id:page-next");
+    }
+    const missed = ids().map((q, i) => [q, i] as const).filter(([, i]) => !seen.has(i)).map(([q]) => { const b = app.layout(q)!; return Math.round(b.x) + "," + Math.round(b.y); });
+    if (missed.length) throw new Error("never lit: " + missed.join(" ") + " of " + app.texts().join("|").slice(0, 300));
+  });
+}
