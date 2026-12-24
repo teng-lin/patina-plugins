@@ -92,7 +92,22 @@ The separate [API 5 source tree](.api5/) keeps its SDK imports outside the Sport
 
 Assembly repeats verification and stages all eleven archives before publishing the local directory. Use a new directory. This command never uploads anything. When intentionally changing a plugin, review the generated catalog diff and update the checked-in catalog with the source change.
 
-Pull requests produce a `guide-packages` workflow artifact. Pushing a reviewed `guides-v*` tag stages the eleven ZIPs and `guides.json` in a draft GitHub prerelease. Check the tag, catalog, assets and source availability before manually publishing. No version tag is needed to test locally.
+### Reproduce a versioned draft
+
+The `guide-packages` CI artifact keeps the reviewed catalog and eleven ZIPs unchanged. Only a push creating a new guide tag in the upstream repository also stages `guide-release` and a **draft prerelease**. The workflow never publishes. Use protected tags and reviewed commits. Never move a tag or replace assets. Use a new version for a correction.
+
+After assembly above, rehearse locally in a clean checkout. Substitute the intended tag name. No local tag or network access is needed.
+
+```sh
+tag=guides-v0.1.0-alpha.1
+python3 -B src/guide_release.py ./release-guides ./release "$tag" "$(git rev-parse HEAD)"
+wc -c release/guides.json
+sha256sum release/guides.json
+```
+
+Use `guides-vX.Y.Z` with optional dot-separated lowercase alphanumeric prerelease identifiers after a dash. Numeric components have no leading zeroes. The generated schema 1 catalog adds the exact tag as `release` and its version without `guides-v` to every plugin. A version identifies a release even when some ZIPs are unchanged. The `provenance` object records the source repository, full commit and SHA-256 of the reviewed `src/guides.json`. These fields describe the build and provide no signature.
+
+Before any manual publication, compare the tag commit, regenerated catalog and all eleven ZIPs byte for byte with the draft. After publication, verify the same bytes under `https://github.com/teng-lin/patina-plugins/releases/download/<tag>/`. Only then pin the exact tag, length and SHA-256 of **release/guides.json** in the reader and copy the reviewed Cinema and UHF entries including version. Other examples remain disabled in the app. A downloaded catalog alone cannot authorize new code.
 
 Each catalog entry names a sibling ZIP, the screens it offers, its byte length and archiveSha256. The sha256 field pins Plugin.js inside. Verify against a trusted catalog before extracting into a fresh directory. Each ZIP contains exactly the two package files. The Sports downloader and Android debug transfer tool accept different contracts.
 
