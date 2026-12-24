@@ -806,6 +806,16 @@ function tLeftOver(f: Guide, row?: Guide["rows"][number]) {
   return row?.live && row.state === "title" && left > 0 ? left + " min left" : "";
 }
 
+// The focus map: in each place, what a key does. A key that is not listed stays.
+// The programmes themselves are the host's: Left at the earliest one gives "name".
+type TvMove = "previous" | "next" | "previous or menu" | "menu" | "inside" | "cards" | "button above" | "groups" | "programmes" | "options" | "run";
+const tFocus: Record<Exclude<TvZone, "rows">, Readonly<Record<string, TvMove>>> = {
+  menu: { u: "previous", d: "next", r: "inside", o: "run" }, // Back leaves the app.
+  acts: { l: "previous or menu", r: "next", d: "cards", o: "run", m: "options", b: "menu" },
+  cards: { l: "previous or menu", r: "next", u: "button above", o: "run", m: "options", b: "menu" },
+  name: { l: "groups", r: "programmes", u: "previous", d: "next", o: "options", m: "options", b: "groups" },
+};
+
 function tvGuide(read: GuideRead) {
   const zone = signal<TvZone>("rows"), menuAt = signal(0), actAt = signal(0);
   const home = computed(() => !read().compact);
@@ -851,40 +861,38 @@ function tvGuide(read: GuideRead) {
     zone.set("menu");
   }
 
-  // One key. Returns the host's command it stands for, if any.
+  // One key, looked up in tFocus. Returns the host's command it stands for, if any.
   function press(key: string, f: Guide): Command | undefined {
-    const at = lit(), acting = acts();
     if (key === "g") return void openMenu();
     if (key === "c") return void zone.set("cards");
-    if (at === "menu") {
-      if (key === "u") menuAt.set(Math.max(0, menuAt() - 1));
-      if (key === "d") menuAt.set(Math.min(menu().length - 1, menuAt() + 1));
-      if (key === "r") return home() ? void zone.set("cards") : f.groups.run;
-      return key === "o" ? menu()[menuAt()]?.run : undefined;
-    }
-    if (at === "acts") {
-      const now = Math.min(actAt(), acting.length - 1);
-      if (key === "b" || (key === "l" && now <= 0)) return void openMenu();
-      if (key === "l") actAt.set(now - 1);
-      if (key === "r") actAt.set(Math.min(acting.length - 1, now + 1));
-      if (key === "d") zone.set("cards");
-      return key === "o" ? acting[now]?.run : key === "m" ? here()?.menu : undefined;
-    }
-    if (at === "cards") {
-      if (key === "b" || (key === "l" && !f.rowUp)) return void openMenu();
-      if (key === "u") {
-        // The button above this card. Down returns, as the card keeps its mark.
-        const at = f.rows.findIndex(row => row.focused);
-        actAt.set(Math.min(acting.length - 1, at - Math.max(0, Math.min(at - 2, f.rows.length - 4))));
+    const at = lit() ?? "rows", items = at === "menu" ? menu() : acts();
+    const now = Math.min(at === "menu" ? menuAt() : actAt(), items.length - 1);
+    // The first key beside the programmes only arrives there.
+    if (at === "rows" || (at === "name" && zone() === "rows")) return void zone.set("name");
+    const step = (by: number): Command | undefined => {
+      if (at === "cards" || at === "name") return by < 0 ? f.rowUp : f.rowDown;
+      if (items[now + by]) (at === "menu" ? menuAt : actAt).set(now + by);
+    };
+    const first = at === "cards" ? !f.rowUp : now <= 0;
+    let move = tFocus[at][key];
+    if (move === "previous or menu") move = first ? "menu" : "previous";
+    switch (move) {
+      case "previous": return step(-1);
+      case "next": return step(1);
+      case "menu": return void openMenu();
+      case "cards": return void zone.set("cards");
+      case "inside": return home() ? void zone.set("cards") : f.groups.run;
+      case "groups": return f.groups.run;
+      case "programmes": return leave;
+      case "options": return here()?.menu;
+      case "run": return at === "cards" ? here()?.select : items[now]?.run;
+      case "button above": {
+        // Down returns, as the card keeps its mark.
+        const card = f.rows.findIndex(row => row.focused);
+        actAt.set(Math.min(acts().length - 1, card - Math.max(0, Math.min(card - 2, f.rows.length - 4))));
         return void zone.set("acts");
       }
-      return key === "l" ? f.rowUp : key === "r" ? f.rowDown : key === "o" ? here()?.select : key === "m" ? here()?.menu : undefined;
     }
-    // Beside the programmes. The first key only arrives here.
-    if (zone() === "rows") return void zone.set("name");
-    if (key === "u" || key === "d") return key === "u" ? f.rowUp : f.rowDown;
-    if (key === "r") return leave;
-    return key === "l" || key === "b" ? f.groups.run : here()?.menu;
   }
   const opened = remoteOf(untracked(read));
   let entry = opened?.entry, done = opened?.keys.length ?? 0, told = "", page = untracked(home);
