@@ -57,6 +57,30 @@ class Packages(unittest.TestCase):
             guides.assemble(None, self.root / "assets")
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_ambiguous_or_oversized_manifests_fail(self):
+        package = self.root / "cove"
+        fixture(None, "cove", package)
+        path = package / "manifest.json"
+        raw = path.read_bytes()
+        for bad in (b'{"api":4,' + raw[1:], raw.replace(b': 5,', b': 5.0,'),
+                    b"\xef\xbb\xbf" + raw, raw + b" " * 65536):
+            path.write_bytes(bad)
+            with self.subTest(length=len(bad)), self.assertRaises(ValueError):
+                guides.archive(package, self.root)
+            self.assertFalse((self.root / "cove.zip").exists())
+
+    def test_destination_created_while_building_is_preserved(self):
+        target = self.root / "assets"
+
+        def concurrent(kit, name, output):
+            fixture(kit, name, output)
+            if name == "uhf":
+                target.mkdir()
+
+        with patch.object(guides, "verify", concurrent), self.assertRaises(ValueError):
+            guides.assemble(None, target)
+        self.assertEqual(list(target.iterdir()), [])
+
     def test_existing_output_is_preserved(self):
         with patch.object(guides, "verify") as verify, self.assertRaises(ValueError):
             guides.assemble(None, self.root)

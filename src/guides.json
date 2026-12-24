@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "sdk": "sha256:63bf042f70e84e02ad4c5e0a263f3861087f7b799d1cae9c77af0b26edc92ccc",
+  "plugins": [
+    {
+      "id": "lab.cinema",
+      "api": 5,
+      "sha256": "8c5e797006a8608c32c3ad8ed2e2ac7c349fee5d17bda19e80b9b548628b0200",
+      "name": "Cinema",
+      "screens": [
+        "guide",
+        "movies",
+        "shows",
+        "recordings"
+      ],
+      "file": "cinema.zip",
+      "bytes": 97381,
+      "archiveSha256": "370ecfd3c361020c8fae5536fa6e2f6be298bf93a4d3402021cb213f2d8f08c1"
+    },
+    {
+      "id": "lab.uhf",
+      "api": 5,
+      "sha256": "d1024c39f4b9fc5cc3fec8cd59abc51cdc8d4ab47d87ef2775b8ce0bb7e2e843",
+      "name": "UHF",
+      "screens": [
+        "guide",
+        "movies",
+        "shows",
+        "recordings"
+      ],
+      "file": "uhf.zip",
+      "bytes": 115296,
+      "archiveSha256": "396100b0f0f05851ac2762148b7b9fe00e7bd872fadc5d46947097a91dfbb126"
+    },
+    {
+      "id": "lab.harbor",
+      "api": 5,
+      "sha256": "f105827c397b6fad730144e99659b7abd739f2ecd72dca82624fd89e28cbd0d3",
+      "name": "Harbor",
+      "screens": [
+        "guide"
+      ],
+      "file": "harbor.zip",
+      "bytes": 20834,
+      "archiveSha256": "4854ab20bd49ab7988b21ef8a4cf18882397a249774b80db1de61615b11ab0d9"
+    },
+    {
+      "id": "lab.dusk",
+      "api": 5,
+      "sha256": "b9675cc16680d178642a74575ea2fe140066746551b8becf9fc115e0f40fc08f",
+      "name": "Dusk",
+      "screens": [
+        "guide"
+      ],
+      "file": "dusk.zip",
+      "bytes": 20589,
+      "archiveSha256": "bbfcf90a88d8415539e3a18055e13cd248802ac0de7fc7c56741e9ef18456a57"
+    },
+    {
+      "id": "lab.afterlight",
+      "api": 5,
+      "sha256": "b4118ee24703fe792f67c5bf7dcbf689d0aaa2947c6645a468297a1254ea2044",
+      "name": "Afterlight",
+      "screens": [
+        "guide"
+      ],
+      "file": "afterlight.zip",
+      "bytes": 23974,
+      "archiveSha256": "3068e9d5111fd889eead67d06fc4061747812070dab1570237dcbb7507fa890c"
+    },
+    {
+      "id": "lab.cove",
+      "api": 5,
+      "sha256": "d5128b365c95245fa675e572523e9fe525f3bf03863d486fd1d1f3de3115f5f0",
+      "name": "Cove",
+      "screens": [
+        "guide"
+      ],
+      "file": "cove.zip",
+      "bytes": 20203,
+      "archiveSha256": "f62d0d0493d1b2bc548c6ee423377fac46a296c3f5d95d5e8e6dba36aede7dbc"
+    },
+    {
+      "id": "lab.finch",
+      "api": 5,
+      "sha256": "5fcf969df1edf6b93b1505889ab882c7edc2ae69c3c4dc7c9a7818357845e5c1",
+      "name": "Finch",
+      "screens": [
+        "guide"
+      ],
+      "file": "finch.zip",
+      "bytes": 22937,
+      "archiveSha256": "c492315d1a78a8a806d602928b3b11d918eec4ec00486fe7eaf8fc922fffa3d0"
+    },
+    {
+      "id": "lab.pressroom",
+      "api": 5,
+      "sha256": "8fa5f58447469aa0e1d6cd08d758ed62da0f7291583cbf4fb76b18699e747b6b",
+      "name": "Pressroom",
+      "screens": [
+        "guide"
+      ],
+      "file": "pressroom.zip",
+      "bytes": 35027,
+      "archiveSha256": "59a12b34fa35732af22be784e2e3510819eb1dc93a375c1f75db0b2cb9c47d61"
+    }
+  ]
+}

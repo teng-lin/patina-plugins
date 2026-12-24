@@ -11,11 +11,13 @@ import sys
 import tempfile
 import zipfile
 
+from verify_guide import check_manifest
+
 ROOT = Path(__file__).resolve().parent / ".api5"
 PIN = "sha256:63bf042f70e84e02ad4c5e0a263f3861087f7b799d1cae9c77af0b26edc92ccc"
 EXAMPLES = {
     **{name: ROOT / "experiences" / name for name in ("cinema", "uhf")},
-    **{name: ROOT / "guides" / name for name in ("harbor", "dusk", "afterlight", "cove", "finch")},
+    **{name: ROOT / "guides" / name for name in ("harbor", "dusk", "afterlight", "cove", "finch", "pressroom")},
 }
 
 
@@ -38,8 +40,7 @@ def archive(package, destination):
     digest = hashlib.sha256(code).hexdigest()
     manifest = (package / "manifest.json").read_bytes()
     entry = {"id": "lab." + package.name, "api": 5, "sha256": digest}
-    if json.loads(manifest) != entry:
-        raise ValueError(f"Unexpected manifest for {package.name}")
+    check_manifest(manifest, code, entry)
     path = destination / f"{package.name}.zip"
     with zipfile.ZipFile(path, "x") as bundle:
         for name, data in (("manifest.json", manifest), ("Plugin.js", code)):
@@ -51,8 +52,6 @@ def archive(package, destination):
     screens = ["guide"]
     if package.name in ("cinema", "uhf"):
         screens.extend(["movies", "shows", "recordings"])
-    if package.name == "cinema":
-        screens.append("sports")
     title = "UHF" if package.name == "uhf" else package.name.title()
     return {**entry, "name": title, "screens": screens, "file": path.name, "bytes": len(payload),
             "archiveSha256": hashlib.sha256(payload).hexdigest()}
@@ -72,6 +71,9 @@ def assemble(kit, output):
             entries.append(archive(package, stage))
         index = {"schema": 1, "sdk": PIN, "plugins": entries}
         (stage / "guides.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+        # A caller may have created an empty destination during verification.
+        if output.exists() or output.is_symlink():
+            raise ValueError(f"Choose a new directory. {output} already exists.")
         stage.rename(output)
 
 
