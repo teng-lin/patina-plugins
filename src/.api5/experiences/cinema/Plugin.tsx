@@ -208,10 +208,19 @@ function homeFrame(wide: boolean) {
   return {hero: 0, shelf: 0, detail: false};
 }
 
-function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,time:string) {
+// The host sends nine rows at most, so in a tall window they grow to fill the
+// page. Touch keeps one of them off it, to scroll to. The frame under a menu asks
+// for the same height, or its rows would jump.
+function gFilledRow(wide: boolean, compact: boolean) {
+  const base = gRowHeight(wide), height = windowSize().height;
+  const {hero, shelf} = homeFrame(wide);
+  const page = compact ? height - 194 : height - 166 - (hero ? hero + 8 : 28) - (shelf ? shelf + 8 : 0);
+  return Math.max(base,Math.floor(page/(isTouch() ? 8 : 9))-8);
+}
+
+function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,time:string,h:number) {
   const reveal=gReveal((keys || !isTouch()) && row.focused,"end");
   const title=((row as {favorite?:boolean}).favorite?"★ ":"")+row.channel;
-  const h=gRowHeight(wide);
   const listing=gListing(row);
   return <View testID="guide-row" ref={reveal.ref} onLayout={reveal.onLayout}
     style={{flexDirection:"row",gap:gGap,height:h,flexShrink:0,alignItems:"stretch"}}>
@@ -228,7 +237,7 @@ function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,
 }
 function gBands(f: Guide, wide: boolean) {
   return <View {...panWatch()} style={{gap:8,flexShrink:0}}>
-    {f.rows.map((row,index)=>gBand(row,index,wide,f.keys,f.time))}{gNowLine(()=>f.time,wide)}
+    {f.rows.map((row,index)=>gBand(row,index,wide,f.keys,f.time,gFilledRow(wide,!!f.compact)))}{gNowLine(()=>f.time,wide)}
   </View>;
 }
 
@@ -469,8 +478,9 @@ const RUNWAY = 50;
 const MIDDLE = 4;
 const WINDOW = 9;
 
-// How far a finger had scrolled past the first of these rows. A menu draws the
-// guide anew, twice, and the rows must not jump behind it.
+// How many rows a finger had scrolled past the first of these. A menu draws the
+// guide anew, twice, and the rows must not jump behind it. A count holds when a
+// resize changes the rows' height, where points would not.
 type Spot = { at?: (f: Guide) => number };
 
 function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef | null, spot?: Spot) {
@@ -501,13 +511,17 @@ function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef |
   cleanup(() => { if (landing !== undefined) cancelAnimationFrame(landing); });
   const first = untracked(read);
   exact = atStart(first);
-  before = !atStart(first) ? RUNWAY : 0;
+  // Only a finger scrolls into the runway. Keys and wheels reveal the row at the
+  // page's end, and would leave the runway standing above the rows as a blank band.
+  before = isTouch() && !atStart(first) ? RUNWAY : 0;
   held = names(first);
-  const start = {y: before * untracked(pitch) + untracked(() => spot?.at?.(first) ?? 0)};
+  // Home mounts anew at each window size, so one mount has one row height.
+  const drawn = untracked(pitch);
+  const start = {y: (before + untracked(() => spot?.at?.(first) ?? 0)) * drawn};
   y = start.y;
   if (spot) spot.at = f => {
     const [name] = names(f).keys();
-    return !isTouch() || f.keys || name === undefined || held.get(name) !== 0 ? 0 : Math.max(0,y - before * pitch());
+    return !isTouch() || f.keys || name === undefined || held.get(name) !== 0 ? 0 : Math.max(0,y / drawn - before);
   };
   const runway = signal(before);
   effect(() => {
@@ -634,12 +648,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
     const action = current[0]!.frame.emptyAction;
     return action.label || action.run ? current : noActions;
   });
-  // Nine rows fill a tall page. Touch keeps one of them off it, to scroll to.
-  const base = gRowHeight(wide);
-  const height = computed(() => {
-    const room = windowSize().height - 210;
-    return Math.round(isTouch() ? Math.max(base,room/8-8) : Math.max(base,Math.min(110,room/9-8)));
-  });
+  const height = computed(() => gFilledRow(wide,true));
   let page: ScrollRef | null = null;
   const rows = guideRows(read,stamps,wide,height,()=>page);
   const focus = computed(() => gFocus(read()));
@@ -762,7 +771,7 @@ function mountedHome(read: GuideRead, wide: boolean, spot: Spot) {
   let page: ScrollRef|null = null;
   let serial = 0;
   const stamps = computed(() => [{key: ++serial, frame: read()}]);
-  const rows = guideRows(read,stamps,wide,()=>gRowHeight(wide),()=>page,spot);
+  const rows = guideRows(read,stamps,wide,()=>gFilledRow(wide,false),()=>page,spot);
   const part = (draw: (f: Guide, current: Guide["rows"][number]|undefined) => any) => () => {
     const f = read();
     return draw(f, f.rows.find(row=>row.focused));
@@ -866,7 +875,7 @@ function renderGuide(f: Guide, spot?: Spot) {
       {!hero && gFocusLine() ? gFocusText(f.covered?"":gFocus(f)) : null}
       {hero ? gStrip(gToolPills(f)) : gStrip(...actions,gToolPills(f))}
       {gRuler(()=>f,wide)}
-      <Scroll ref={(node)=>{page=node}} contentOffset={{y:f.compact?0:untracked(()=>spot?.at?.(f) ?? 0)}} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
+      <Scroll ref={(node)=>{page=node}} contentOffset={{y:f.compact?0:untracked(()=>spot?.at?.(f) ?? 0)*(gFilledRow(wide,false)+8)}} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
         {gBands(f,wide)}
         {gEmpty(f)}
       </Scroll>
