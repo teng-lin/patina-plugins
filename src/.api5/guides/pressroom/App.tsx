@@ -1,6 +1,6 @@
 import { computed, keymap, mount, signal, Text, View } from "nsh";
 import type { Guide } from "patina-sdk";
-import { createNewsGuide, mountedGuide, views } from "./Plugin";
+import { newsDestination, createNewsGuide, mountedGuide, views } from "./Plugin";
 
 // Only the synthetic host chooses colors. Both paths use the same plugin.
 const day = { background: "#fffaf1", text: "#161e2c", muted: "#404d61", accent: "#873311" };
@@ -81,6 +81,9 @@ function Preview() {
     };
   });
 
+  const destination = newsDestination();
+  const catalog = signal(false);
+  const picked = signal(false);
   const route = computed(() => (mode() === "snapshot" || mode() === "embed" ? mode() : "mounted"));
   let mounts = 0;
   const embedded = createNewsGuide(() => {
@@ -90,7 +93,15 @@ function Preview() {
   return (
     <View style={{ flex: 1 }}>
       {() =>
-        route() === "snapshot"
+        catalog() ? destination.render({
+          theme: day,
+          channels: picked()
+            ? { group: "Local", groups: [], back: () => picked.set(false), rows: [
+                { channel:"World", title:"Edition", nextTitle:"Later", state:"title", tune: () => receipt.set("tune") },
+                { channel:"Weather", title:"", nextTitle:"", state:"gap" },
+              ] }
+            : { group: "", groups: [{label:"Local", open: () => picked.set(true)}], rows: [] },
+        }) : route() === "snapshot"
           ? views.guide(read())
           : route() === "embed"
             ? embedded.mountedGuide(read)
@@ -105,6 +116,7 @@ function Preview() {
         <View testID="palette" onPress={toggle}>
           <Text>{light() ? "Day" : "Night"}</Text>
         </View>
+        <View testID="news" onPress={() => catalog.set(!catalog())}><Text>News</Text></View>
         <Text>{receipt}</Text>
       </View>
     </View>

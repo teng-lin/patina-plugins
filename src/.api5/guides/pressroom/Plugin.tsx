@@ -317,3 +317,54 @@ export function createNewsGuide(accessory?: () => JSX.Element | null) {
 const news = createNewsGuide();
 export const mountedGuide = news.mountedGuide;
 export const views = { guide: news.views.guide };
+
+// Destination mode browses a separate, permission-filtered catalog. Never
+// infer a station's category from its name or use the base guide's cursor.
+type NewsFrame = Readonly<{
+  theme: Guide["theme"];
+  channels?: import("patina-sdk").ChannelPage;
+}>;
+
+export function newsDestination(colors?: Guide["theme"]) {
+  function render(frame: NewsFrame) {
+    const theme = createTheme(() => colors ?? frame.theme);
+    const page = frame.channels;
+    const button = (id: string, label: string, run?: () => void) =>
+      <View style={{height: theme().target, minWidth: 108}}>
+        <Button theme={theme} testID={id} label={() => label} command={() => run} />
+      </View>;
+    return <View testID="press-page" style={{flex: 1, minHeight: 0, padding: theme().inset,
+      backgroundColor: theme().background, gap: theme().gap}}>
+      <View style={{flexDirection: "row", alignItems: "center", gap: theme().gap}}>
+        <Text role="header" style={{...line, flex: 1, fontSize: theme().titleSize, color: theme().accent}}>
+          {page?.group || "Pressroom"}
+        </Text>
+        {page?.back ? button("news-groups", "Groups", page.back) : null}
+        {page?.previous ? button("news-prev", "Previous", page.previous) : null}
+        {page?.next ? button("news-next", "More", page.next) : null}
+      </View>
+      <Scroll style={{flex: 1, minHeight: 0}} contentStyle={{gap: theme().gap}}>
+        {page?.groups.length ? <Text style={{color: theme().muted}}>Choose a news group from your playlist.</Text> : null}
+        {page?.groups.map((g, i) => button("news-group-" + i, g.label, g.open))}
+        {page?.rows.map((r, i) => {
+          const title = r.title || "Schedule unavailable";
+          const label = nameOf(r.channel) + " · " + title;
+          return <View style={{height: theme().target + 22}}>
+            <ChannelTile theme={theme} testID={"news-channel-" + i} label={() => label} command={() => r.tune}>
+              <View style={{flex: 1, flexDirection: "row", alignItems: "center", padding: theme().gap, gap: theme().gap}}>
+                <Text style={{...line, flex: 1, fontWeight:"700", color: theme().text}}>{nameOf(r.channel)}</Text>
+                <Text style={{...line, flex: 2, color: theme().text}}>{title}</Text>
+                {r.nextTitle ? <Text style={{...line, flex: 1, color: theme().muted}}>{r.nextTitle}</Text> : null}
+              </View>
+            </ChannelTile>
+          </View>;
+        })}
+        {!page || (!page.groups.length && !page.rows.length) ?
+          <Text testID="news-empty" style={{color: theme().muted}}>
+            {page ? "No available stations" : "Channel catalog unavailable"}
+          </Text> : null}
+      </Scroll>
+    </View>;
+  }
+  return { id: "news", title: "News", source: "channels", tune: true, items: [], render } as const;
+}

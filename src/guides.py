@@ -11,6 +11,7 @@ import sys
 import tempfile
 import zipfile
 
+from compose import BASES, compose
 from verify_guide import check_manifest
 
 ROOT = Path(__file__).resolve().parent / ".api5"
@@ -49,10 +50,14 @@ def archive(package, destination):
             item.external_attr = 0o100644 << 16
             bundle.writestr(item, data)
     payload = path.read_bytes()
-    screens = ["guide"]
-    if package.name in ("cinema", "uhf"):
+    base = package.name.removesuffix("-news")
+    screens = [] if base == "default" else ["guide"]
+    if base in ("cinema", "uhf"):
         screens.extend(["movies", "shows", "recordings"])
-    title = "UHF" if package.name == "uhf" else package.name.title()
+    title = "UHF" if base == "uhf" else base.title()
+    if package.name.endswith("-news"):
+        screens.append("news")
+        title += "-News"
     return {**entry, "name": title, "screens": screens, "file": path.name, "bytes": len(payload),
             "archiveSha256": hashlib.sha256(payload).hexdigest()}
 
@@ -69,6 +74,8 @@ def assemble(kit, output):
             package = Path(work) / name
             verify(kit, name, package)
             entries.append(archive(package, stage))
+        for base in BASES:
+            entries.append(archive(compose(kit, Path(work), base), stage))
         index = {"schema": 1, "sdk": PIN, "plugins": entries}
         (stage / "guides.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
         # A caller may have created an empty destination during verification.

@@ -9,6 +9,7 @@ const gSurface = "#192334";
 const gText = "#FFFFFF";
 const gMuted = "#B7C2D2";
 const gLive = "#FF4D5E";
+export const extensionTheme = { background: gInk, text: gText, muted: gMuted, accent: "#68EFCB" } as const;
 
 function gJoin(parts: readonly string[], separator = "  ·  ") {
   return parts.filter(Boolean).join(separator);

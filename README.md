@@ -20,10 +20,11 @@ The same generated lineup appears in each 1280 × 720 preview. Select a screensh
 
 | I want to… | Start here |
 | --- | --- |
+| Keep my guide and add Pressroom | [News with UHF, Cinema or the default guide](src/README.md#keep-your-guide-and-add-news) |
 | Preview a guide with sample channels | [SDK playground](src/README.md#try-harbor) |
 | Check a downloaded ZIP without running it | [Package verification](src/README.md#verify-a-guide-zip) |
 | Create or change a guide | [Build from TSX](src/README.md#build-one-package) |
-| Reproduce all eight ZIPs | [Release checks](src/README.md#test-and-prepare-a-release) |
+| Reproduce all eleven ZIPs | [Release checks](src/README.md#test-and-prepare-a-release) |
 | Try the original Sports catalog | [Sports packages](#try-a-reviewed-package) |
 
 ## Sports layouts

@@ -5,7 +5,7 @@
     {
       "id": "lab.cinema",
       "api": 5,
-      "sha256": "8c5e797006a8608c32c3ad8ed2e2ac7c349fee5d17bda19e80b9b548628b0200",
+      "sha256": "f8e35cfdd2ee8cbf2257bcedc5e5b4be265fc699aba578a8ab71d1df06bc7aee",
       "name": "Cinema",
       "screens": [
         "guide",
@@ -14,13 +14,13 @@
         "recordings"
       ],
       "file": "cinema.zip",
-      "bytes": 97381,
-      "archiveSha256": "370ecfd3c361020c8fae5536fa6e2f6be298bf93a4d3402021cb213f2d8f08c1"
+      "bytes": 97493,
+      "archiveSha256": "285218e919946bea24f4e1c96c68197425dbf497b7465cd8b5dc7e2f280e186a"
     },
     {
       "id": "lab.uhf",
       "api": 5,
-      "sha256": "d1024c39f4b9fc5cc3fec8cd59abc51cdc8d4ab47d87ef2775b8ce0bb7e2e843",
+      "sha256": "31cbef9b1f5a8401671877bc0761d06a3b1902c52cca714c2ddb67ebaee751a5",
       "name": "UHF",
       "screens": [
         "guide",
@@ -29,8 +29,8 @@
         "recordings"
       ],
       "file": "uhf.zip",
-      "bytes": 115296,
-      "archiveSha256": "396100b0f0f05851ac2762148b7b9fe00e7bd872fadc5d46947097a91dfbb126"
+      "bytes": 115404,
+      "archiveSha256": "a7c1ec15b390a855a195776706fd783db18520f9fa8a70bbae3add5669b5a001"
     },
     {
       "id": "lab.harbor",
@@ -95,14 +95,58 @@
     {
       "id": "lab.pressroom",
       "api": 5,
-      "sha256": "8fa5f58447469aa0e1d6cd08d758ed62da0f7291583cbf4fb76b18699e747b6b",
+      "sha256": "aa56d732e4d660b4d6431a0810f7b398532bd741824ced6798baab2466e03044",
       "name": "Pressroom",
       "screens": [
         "guide"
       ],
       "file": "pressroom.zip",
-      "bytes": 35027,
-      "archiveSha256": "59a12b34fa35732af22be784e2e3510819eb1dc93a375c1f75db0b2cb9c47d61"
+      "bytes": 39425,
+      "archiveSha256": "e23181de6f1a86cf5426850877147709394907dd3dba480caef6c8c3744a6e44"
+    },
+    {
+      "id": "lab.default-news",
+      "api": 5,
+      "sha256": "acc0d3672a5b4fa4046318581a27df3120f64f9be7dfb2890ab15daaf36d0aa3",
+      "name": "Default-News",
+      "screens": [
+        "news"
+      ],
+      "file": "default-news.zip",
+      "bytes": 39074,
+      "archiveSha256": "56eaf3c8a8e9ea15263881a83fe3b8e4ecb7e28c8f83db15fa4e1e371a8df114"
+    },
+    {
+      "id": "lab.cinema-news",
+      "api": 5,
+      "sha256": "c475f170ac04e567ea2206b36b546722f2fa96e0b3a1228341a11ff714f23501",
+      "name": "Cinema-News",
+      "screens": [
+        "guide",
+        "movies",
+        "shows",
+        "recordings",
+        "news"
+      ],
+      "file": "cinema-news.zip",
+      "bytes": 135948,
+      "archiveSha256": "52c50b1a282181eb0cd2ab7fa15eff0e490df5ec440b4f4b7ce6231107dbaffa"
+    },
+    {
+      "id": "lab.uhf-news",
+      "api": 5,
+      "sha256": "0082e6feb2e581b06578035776529618df01f54d80104b3fdde42e6dcd27c849",
+      "name": "UHF-News",
+      "screens": [
+        "guide",
+        "movies",
+        "shows",
+        "recordings",
+        "news"
+      ],
+      "file": "uhf-news.zip",
+      "bytes": 153859,
+      "archiveSha256": "4f0139d0be3d9532c9bdea47f7c887c6c84b695b4c3f2315330d5dea277ddbe1"
     }
   ]
 }

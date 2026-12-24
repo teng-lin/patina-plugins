@@ -6,7 +6,7 @@ These eight API 5 examples run in the screen SDK playground with generated chann
 | --- | --- | ---: |
 | [Cinema](.api5/experiences/cinema/Plugin.tsx) | Full-width guide, library, recordings and an optional Sports cards renderer requiring separate host configuration | 11 |
 | [UHF](.api5/experiences/uhf/Plugin.tsx) | Shelf navigation, guide, library and recordings | 11 |
-| [Pressroom](.api5/guides/pressroom/Plugin.tsx) | Channel logos and a timeline for the selected group. Choose a news group in the host. | 15 |
+| [Pressroom](.api5/guides/pressroom/Plugin.tsx) | Channel logos and a timeline for the selected group. Choose a news group in the host. | 16 |
 | [Harbor](.api5/guides/harbor/Plugin.tsx) | Station preview, duplicate names and long press | 8 |
 | [Dusk](.api5/guides/dusk/Plugin.tsx) | Current and next cells with a gold focus treatment | 8 |
 | [Afterlight](.api5/guides/afterlight/Plugin.tsx) | What follows the current programme on a small display | 15 |
@@ -57,6 +57,28 @@ python3 -B "$PATINA_KIT/../launch_view.py" --package ./harbor-view \
   --expect-sha256 "$digest" --trust-local -- "$PATINA_HOST"
 ```
 
+## Keep your guide and add News
+
+Use the [desktop development host with channel destinations](https://github.com/teng-lin/patina-iptv/pull/1431) and its matching split shell. The [assembly step](#test-and-prepare-a-release) builds three combinations. Each ZIP contains one entry point because the host loads one package at a time.
+
+| Default + Pressroom | UHF + Pressroom | Cinema + Pressroom |
+|---|---|---|
+| [![Default News](previews/default-news.png)](previews/default-news.png) | [![UHF News](previews/uhf-news.png)](previews/uhf-news.png) | [![Cinema News](previews/cinema-news.png)](previews/cinema-news.png) |
+| `default-news` | `uhf-news` | `cinema-news` |
+
+These previews use generated stations. Set `PATINA_HOST` to the development build and use a disposable profile. Only grant catalog access to trusted code. The following example uses a local assembly. Change `name` to try another combination.
+
+```sh
+name=uhf-news
+digest=$(python3 -B src/verify_guide.py src/guides.json "$name" "./release-guides/$name.zip" "./$name-view") &&
+  python3 -B "$PATINA_KIT/../launch_view.py" --package "./$name-view" \
+    --expect-sha256 "$digest" --share-catalog --trust-local -- "$PATINA_HOST"
+```
+
+Expand the main window's navigation and open **News**. Choose a group from your playlist, then a station to watch. **Escape** or **Close** returns to the guide without tuning. The page follows the guide's colors. It shows current and next titles from the shared catalog. Group membership comes from your playlist, with no automatic news classification.
+
+To use channel logos and a time ruler across the entire guide, choose standalone `pressroom.zip`. To remove the News entry, relaunch with the original guide or the built-in interface. Older shells can ignore News. The SDK playground previews standalone guides only.
+
 ## Test and prepare a release
 
 ```sh
@@ -68,9 +90,9 @@ cmp src/guides.json ./release-guides/guides.json
 
 The separate [API 5 source tree](.api5/) keeps its SDK imports outside the Sports TypeScript project. The [guide workflow](../.github/workflows/guides.yml) runs separately from the Sports checks. Each guide includes a synthetic app and tests. Cinema and UHF share [journeys](.api5/experiences/host/) covering guide focus, menus, movie resume, season selection and recording identity. These checks do not establish real playback, TV input or Sports coverage.
 
-Assembly repeats verification and stages all eight archives before publishing the local directory. Use a new directory. This command never uploads anything. When intentionally changing a plugin, review the generated catalog diff and update the checked-in catalog with the source change.
+Assembly repeats verification and stages all eleven archives before publishing the local directory. Use a new directory. This command never uploads anything. When intentionally changing a plugin, review the generated catalog diff and update the checked-in catalog with the source change.
 
-Pull requests produce a `guide-packages` workflow artifact. Pushing a reviewed `guides-v*` tag stages the eight ZIPs and `guides.json` in a draft GitHub prerelease. Check the tag, catalog, assets and source availability before manually publishing. No version tag is needed to test locally.
+Pull requests produce a `guide-packages` workflow artifact. Pushing a reviewed `guides-v*` tag stages the eleven ZIPs and `guides.json` in a draft GitHub prerelease. Check the tag, catalog, assets and source availability before manually publishing. No version tag is needed to test locally.
 
 Each catalog entry names a sibling ZIP, the screens it offers, its byte length and archiveSha256. The sha256 field pins Plugin.js inside. Verify against a trusted catalog before extracting into a fresh directory. Each ZIP contains exactly the two package files. The Sports downloader and Android debug transfer tool accept different contracts.
 

@@ -210,3 +210,17 @@ test("a composed header and snapshot use the same host theme", async () => {
   await app.press("id:trial-select-0");
   expect(app.texts()).toContain("day selected 0");
 });
+
+test("News browses a group independently and tunes only by explicit offer", async () => {
+  const app = await preview();
+  await app.press("id:news");
+  await app.press("id:news-group-0");
+  expect(app.shows("Edition")).toBe(true);
+  expect(app.shows("Schedule unavailable")).toBe(true);
+  expect(app.accessibility("id:news-channel-1")?.disabled).toBe(true);
+  await app.press("id:news-groups");
+  expect(app.shows("Idle")).toBe(true);
+  await app.press("id:news-group-0");
+  await app.press("id:news-channel-0");
+  expect(app.shows("tune")).toBe(true);
+});

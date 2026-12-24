@@ -9,6 +9,7 @@ const gSurface = "#19191C";
 const gText = "#FFFFFF";
 const gMuted = "#B4B4BE";
 const gLive = "#FF4D5E";
+export const extensionTheme = { background: gInk, text: gText, muted: gMuted, accent: gText } as const;
 
 function gHash(text: string) {
   let hash = 7;

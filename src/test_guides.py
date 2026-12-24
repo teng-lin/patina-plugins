@@ -27,6 +27,7 @@ class Packages(unittest.TestCase):
         self.root = Path(temp.name)
 
     @patch.object(guides, "verify", fixture)
+    @patch.object(guides, "BASES", ())
     def test_reproducible_catalog_and_contents(self):
         a, b = self.root / "first", self.root / "second"
         for folder in (a, b):
@@ -46,6 +47,28 @@ class Packages(unittest.TestCase):
                 self.assertEqual(json.loads(package.read("manifest.json")),
                                  {key: entry[key] for key in ("id", "api", "sha256")})
                 self.assertEqual(hashlib.sha256(package.read("Plugin.js")).hexdigest(), entry["sha256"])
+
+    @patch.object(guides, "verify", fixture)
+    def test_news_preserves_the_base_screen_set(self):
+        def combine(kit, work, base):
+            self.assertTrue((work / "pressroom/Plugin.js").is_file())
+            if base != "default":
+                self.assertTrue((work / base / "Plugin.js").is_file())
+            path = work / (base + "-news")
+            fixture(kit, path.name, path)
+            return path
+
+        output = self.root / "assets"
+        with patch.object(guides, "compose", combine):
+            guides.assemble(None, output)
+        items = json.loads((output / "guides.json").read_text())["plugins"]
+        screens = {item["id"]: item["screens"] for item in items}
+        self.assertEqual(len(screens), 11)
+        self.assertEqual(screens["lab.default-news"], ["news"])
+        self.assertEqual(screens["lab.pressroom"], ["guide"])
+        for key in ("lab.cinema", "lab.uhf"):
+            self.assertNotIn("news", screens[key])
+            self.assertEqual(screens[key + "-news"], screens[key] + ["news"])
 
     def test_mismatched_module_aborts_without_publishing(self):
         def corrupt(kit, name, output):
@@ -69,6 +92,7 @@ class Packages(unittest.TestCase):
                 guides.archive(package, self.root)
             self.assertFalse((self.root / "cove.zip").exists())
 
+    @patch.object(guides, "BASES", ())
     def test_destination_created_while_building_is_preserved(self):
         target = self.root / "assets"
 
