@@ -589,6 +589,16 @@ test("television: Back leaves from the menu at once after another page", async (
   expect(app.texts()).toContain("gone");
 });
 
+test("television: a list without channels says so, and one Left opens the groups", async () => {
+  const app = await television("guide");
+  await app.press("id:do-none");
+  expect(app.texts()).toContain("No favorite channels yet.");
+  const words = box(app, "cinema-tv-title"), picture = box(app, "cinema-tv-picture");
+  if (words.y < picture.y + picture.height) throw new Error("The words run into the picture");
+  await send(app, "l");
+  expect(log(app).split("|").at(-1)).toBe("groups");
+});
+
 test("only a television's host brings its view", async () => {
   for (const app of [await desktop(), await phone()]) {
     expect(app.count("id:cinema-tv")).toBe(0);

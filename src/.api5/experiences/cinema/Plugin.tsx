@@ -868,7 +868,7 @@ function tvGuide(read: GuideRead) {
     const at = lit() ?? "rows", items = at === "menu" ? menu() : acts();
     const now = Math.min(at === "menu" ? menuAt() : actAt(), items.length - 1);
     // The first key beside the programmes only arrives there.
-    if (at === "rows" || (at === "name" && zone() === "rows")) return void zone.set("name");
+    if (at === "rows" || (at === "name" && zone() === "rows")) return f.rows.length ? void zone.set("name") : f.groups.run;
     const step = (by: number): Command | undefined => {
       if (at === "cards" || at === "name") return by < 0 ? f.rowUp : f.rowDown;
       if (items[now + by]) (at === "menu" ? menuAt : actAt).set(now + by);
@@ -965,7 +965,7 @@ function tvGuide(read: GuideRead) {
   // The words for a list without channels are a sentence, not a name.
   const name = (f: Guide, row: Guide["rows"][number] | undefined, large: number, wide: number) => row
     ? <Text testID="cinema-tv-title" style={{...tOne,marginTop:large>40?10:4,fontSize:large,lineHeight:large+(large>40?6:8),fontWeight:"800",color:gText}}>{title(f,row)}</Text>
-    : <Text testID="cinema-tv-title" style={{marginTop:8,width:wide,fontSize:24,lineHeight:32,fontWeight:"700",color:gText,numberOfLines:3,textOverflow:"ellipsis"}}>{title(f,row)}</Text>;
+    : <Text testID="cinema-tv-title" style={{width:wide,fontSize:24,lineHeight:32,fontWeight:"700",color:gText,numberOfLines:3,textOverflow:"ellipsis"}}>{title(f,row)}</Text>;
   const about = (f: Guide, row?: Guide["rows"][number]) => gListing(row).title ? f.description : row ? "No programme times for this channel." : "";
 
   const card = (f: Guide, row: Guide["rows"][number], i: number) => {
@@ -1004,11 +1004,11 @@ function tvGuide(read: GuideRead) {
     const next = row?.next.title ? "Next  " + gJoin([row.next.timeSpan.split(/[–-]/)[0]!.trim(), row.next.title]) : "";
     return <View testID="cinema-tv-front" style={{flex:1}}>
       {picture(f)}
-      <View style={{position:"absolute",left:104+push,top:104,width:640}}>{row ? eyebrow(f,row) : null}
+      <View style={{position:"absolute",left:104+push,top:row?104:155,width:640}}>{row ? eyebrow(f,row) : null}
         {name(f,row,46,560)}
         <Text style={{marginTop:8,width:520,fontSize:17,lineHeight:24,color:tSoft,numberOfLines:2,textOverflow:"ellipsis"}}>{about(f,row)}</Text>
         {next ? <Text testID="cinema-tv-next" style={{...tOne,marginTop:8,fontSize:16,color:gMuted}}>{next}</Text> : null}</View>
-      <View style={{position:"absolute",left:104+push,top:row?318:240,right:0}}>{buttons()}</View>
+      <View style={{position:"absolute",left:104+push,top:row?318:290,right:0}}>{buttons()}</View>
       {row ? <View style={{position:"absolute",left:104+push,top:372,flexDirection:"row",gap:10}}>
         {f.rows.slice(start).map((r, i) => card(f, r, start + i))}</View> : null}
       {rail()}
@@ -1061,18 +1061,19 @@ function tvGuide(read: GuideRead) {
     const day = /·/.test(f.time) ? f.time.slice(0, f.time.lastIndexOf("·")).trim() : "";
     return <View testID="cinema-tv-page" style={{flex:1}}>
       {picture(f)}
-      <View style={{position:"absolute",left:tLeft+push,top:tTop,width:640-push}}>{eyebrow(f,row)}
-        {name(f,row,30,Math.min(560,630-push))}
+      <View style={{position:"absolute",left:tLeft+push,top:row?tTop:180,width:640-push}}>{row ? eyebrow(f,row) : null}
+        {name(f,row,30,560)}
+        {!row && f.groups.run && !f.emptyAction.run ? <Text style={{marginTop:14,fontSize:17,color:tSoft}}>‹  Left for other channels</Text> : null}
         <Text style={{fontSize:16,lineHeight:22,color:tSoft,numberOfLines:2,textOverflow:"ellipsis"}}>{about(f,row)}</Text></View>
       <View style={{position:"absolute",left:push,top:0,width:windowSize().width,height:windowSize().height}}>
         <Text style={{...tOne,position:"absolute",left:tLeft,top:143,width:170,fontSize:14,lineHeight:20,fontWeight:"600",color:tSoft}}>{"‹ " + (f.groups.label || "Groups")}</Text>
-        {[0,30,60].filter(t => minute !== undefined && !(inside && now - t > -9 && now - t < 6)).map(t => <Text testID={"cinema-tv-tick-"+t} style={{...tOne,position:"absolute",left:tGrid+2+t*tMinute,top:143,width:200,fontSize:14,lineHeight:20,color:gMuted}}>
+        {[0,30,60].filter(t => row && minute !== undefined && !(inside && now - t > -9 && now - t < 6)).map(t => <Text testID={"cinema-tv-tick-"+t} style={{...tOne,position:"absolute",left:tGrid+2+t*tMinute,top:143,width:200,fontSize:14,lineHeight:20,color:gMuted}}>
           {(t === 0 && day ? day + "  " : "") + tClock(minute! - lead + t)}</Text>)}
         {inside && rows.length ? <View testID="cinema-tv-now" style={{position:"absolute",left:tGrid+now*tMinute-1,top:160,width:2,height:rows.length*tPitch+4,backgroundColor:gLive}}/> : null}
         {rows.map((r, i) => line(f, r, i, start + i))}
         {inside && rows.length ? <View style={{position:"absolute",left:tGrid+now*tMinute-29,top:143,width:58,height:20,borderRadius:10,alignItems:"center",justifyContent:"center",backgroundColor:gLive}}>
           <Text style={{fontSize:14,fontWeight:"700",color:gText}}>{tClock(minute! - (ahead ?? 0))}</Text></View> : null}
-        {!rows.length && f.emptyAction.run ? <View style={{position:"absolute",left:tLeft,top:200}}>{button({id:"cinema-tv-empty",label:f.emptyAction.label||"Action",run:f.emptyAction.run},lit()==="rows")}</View> : null}
+        {!rows.length && f.emptyAction.run ? <View style={{position:"absolute",left:tLeft,top:300}}>{button({id:"cinema-tv-empty",label:f.emptyAction.label||"Action",run:f.emptyAction.run},lit()==="rows")}</View> : null}
       </View>
       {rail()}
       {f.columnsOpen && row ? <View style={{...mFill,backgroundColor:"#090C1380"}}/> : null}

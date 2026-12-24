@@ -27,7 +27,8 @@ function Host() {
   const covered = signal(false);
   // Every tenth station, as a filter such as Favorites would leave.
   const few = signal(false);
-  const ids = computed(() => Array.from({ length: COUNT }, (_, i) => i).filter((i) => !few() || i % 10 === 5));
+  const none = signal(false);
+  const ids = computed(() => none() ? [] : Array.from({ length: COUNT }, (_, i) => i).filter((i) => !few() || i % 10 === 5));
   const marathon = signal(false);
   const log = signal<readonly string[]>([]);
   let frames = 0, opening = false;
@@ -67,7 +68,7 @@ function Host() {
     return {
       kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys() && !remote().active, time: clock(minute),
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
-      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: tv() ? { ...control, label: "Everything", run: did("groups", () => columns.set(true)) } : control,      now: { ...control, label: "Now", run: did("now", () => { if (tv()) cursor.set(OPENED); }) }, state: "ready", covered: covered(), columnsOpen: columns(), columnsWidth: 0,
+      description: "", source: "", emptyMessage: none() ? "No favorite channels yet." : "", emptyAction: control, menu: control, groups: tv() ? { ...control, label: "Everything", run: did("groups", () => columns.set(true)) } : control,      now: { ...control, label: "Now", run: did("now", () => { if (tv()) cursor.set(OPENED); }) }, state: "ready", covered: covered(), columnsOpen: columns(), columnsWidth: 0,
       preview: tv() ? { x: 720, y: 27, width: 192, height: 108, playing: playing() >= 0, focused: false, open: did("player", () => {}) }
         : { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
       ...(tv() ? { controls: { active: !columns() && (home() || remote().active), entry: remote().entry, keys: remote().keys,
@@ -96,7 +97,7 @@ function Host() {
       if (name === "o" || name === "r") { columns.set(false); if (home()) send("c"); else stay(); }
     } else if (here) {
       if (name === "b" && remote().root) left.set(true); else send(name);
-    } else if (name === "l" && live() && !days()) send("l");
+    } else if (name === "l" && (none() || live() && !days())) send("l");
     else if (name === "b") { if (live()) columns.set(true); else cursor.set(OPENED); }
     else ({ u: () => wrap(-1), d: () => wrap(1), l: f.earlier, r: f.later, o: f.rows.find((row) => row.focused)?.select,
       m: f.rows.find((row) => row.focused)?.menu } as Record<string, (() => void) | undefined>)[name]?.();
@@ -111,6 +112,7 @@ function Host() {
     wheel: () => read().wheelRows?.(1), fast: () => read().wheelRows?.(9), back: () => read().wheelRows?.(-9), later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
     late: () => late.set(!late()), cover: () => covered.set(!covered()),
     menu: () => menu.set((menu() + 1) % 4),
+    none: () => { place.set(0); none.set(!none()); },
     few: () => { place.set(0); few.set(!few()); },
   };
   return <View style={{ flex: 1 }}>
