@@ -1,4 +1,4 @@
-// A synthetic host with a long lineup. It windows nine rows around the focus
+// A synthetic host with a long lineup. It windows its rows around the focus
 // and steps time as Patina does, and draws a stand-in for the video plane under
 // the design. Generated names only. Nothing here tunes.
 import { computed, mount, signal, Text, View, type GestureResponderEvent, windowSize } from "nsh";
@@ -7,6 +7,9 @@ import * as Plugin from "./Plugin";
 
 const TOTAL = 60;
 const PAGE = 9;
+// Patina's rule for a guide that asks to be filled.
+const pageRows = () => (Plugin as { guideRows?: string }).guideRows === "fill"
+  ? Math.max(PAGE, Math.min(32, Math.ceil(windowSize().height / 56))) : PAGE;
 const NAMES = ["Amber", "Birch", "Cobalt", "Dune", "Ember", "Fjord", "Grove", "Haven", "Islet", "Juniper"];
 const SHOWS = ["Harbor Report", "Night Match", "Garden Hour", "The Crossing", "Late Bulletin", "Quiet Rivers"];
 // Every section Patina's panel can hold, in its order.
@@ -66,16 +69,21 @@ const read = computed((): Guide => {
     run();
   };
   const move = (steps: number) => focus.set(Math.max(0, Math.min(TOTAL - 1, at + steps)));
-  const first = Math.min(Math.max(0, at - Math.floor(PAGE / 2)), TOTAL - PAGE);
-  const rows = Array.from({ length: PAGE }, (_, i) => {
+  const size = pageRows();
+  const first = Math.min(Math.max(0, at - Math.floor(size / 2)), TOTAL - size);
+  const rows = Array.from({ length: size }, (_, i) => {
     const id = first + i;
     const on = airing(id, now), next = airing(id, on.end);
     const span = (p: typeof on) => clock(p.start) + "–" + clock(p.end);
+    const airings = [];
+    for (let p = airing(id, now - 30); p.start < now + 180; p = airing(id, p.end))
+      airings.push({ title: p.title, timeSpan: span(p), startOffsetMinutes: p.start - now, endOffsetMinutes: p.end - now });
     return {
       rowKey: "k" + id, channel: NAMES[id % 10] + " " + id, title: on.title, timeSpan: span(on), state: "title",
       live: true, focused: id === at, playing: playing() && id === 20,
       startOffsetMinutes: on.start - now, endOffsetMinutes: on.end - now,
       next: { title: next.title, timeSpan: span(next), startOffsetMinutes: next.start - now, endOffsetMinutes: next.end - now },
+      airings,
       select: offer("select " + id, () => {}), menu: offer("menu " + id, () => {}),
     };
   });
@@ -135,6 +143,7 @@ const SCENES: Record<string, () => void> = {
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
   cover: () => covered.set(!covered()), late: () => { late = true; },
+  near: () => cursor.set(19 * 60 + 29),
   rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()),
 };
 // Android can press a row again at the end of a pan, with no new touch. The

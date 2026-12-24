@@ -270,3 +270,138 @@ test("rows stay where they are when a menu opens and closes", async () => {
     silent(app);
   }
 });
+
+// Nothing but rows between the ruler and the window's end: no blank band above
+// them, and under nine rows no more than a strip too thin for one each.
+const solid = (app: App, when: string, full = true) => {
+  const page = app.layout("id:cinema-channel-scroll") ?? box(app, "cinema-home-scroll");
+  const rows = Array.from({ length: 9 }, (_, i) => app.layout("id:cinema-guide-" + i))
+    .filter((row) => row && row.y + row.height > page.y && row.y < page.y + page.height).map((row) => row!);
+  const above = rows.length ? rows[0]!.y - page.y : page.height;
+  const last = rows[rows.length - 1];
+  const below = last ? page.y + page.height - last.y - last.height : page.height;
+  // The page may begin in the gap between two rows.
+  if (above > 8 || (full && below > 24)) throw new Error(`${when}: ${Math.round(above)} blank above the rows, ${Math.round(below)} below`);
+};
+
+// The reported window at both scales a 2100x1530 one can have, then smaller ones.
+for (const [width, height] of [[2100, 1530], [1400, 1020], [1050, 765], [960, 540]] as const) {
+  for (const page of ["guide", "home"]) {
+    test(`${width}x${height} ${page}: no blank band beside the rows`, async () => {
+      const app = await open("./App.tsx", { width, height, platform: "linux", clock: { time } });
+      if (page === "home") await app.press("id:do-home");
+      solid(app, "opened");
+      for (let i = 0; i < 20; i++) await app.press("id:do-wheel");
+      await app.press("id:do-later");
+      await app.press("id:do-later");
+      solid(app, "scrolled");
+      await app.press("id:do-cover");
+      await app.press("id:do-cover");
+      solid(app, "after a menu");
+      // A narrow window mounts the guide's other shape, and the wide one again.
+      await app.setViewport(600, height);
+      solid(app, "narrow");
+      await app.setViewport(width, height - 100);
+      solid(app, "resized");
+      await app.setViewport(width, height);
+      await app.press("id:do-keys");
+      for (let i = 0; i < 25; i++) {
+        await app.press("id:do-up");
+        solid(app, "up " + i);
+      }
+      await app.press("id:do-end");
+      solid(app, "at the end");
+      await app.press("id:do-cover");
+      await app.press("id:do-cover");
+      solid(app, "after a menu at the end");
+      await app.press("id:do-few");
+      solid(app, "filtered", false);
+      await app.press("id:do-few");
+      solid(app, "unfiltered");
+      silent(app);
+    });
+  }
+}
+
+test("the guide opened from Home mid-list has no blank band", async () => {
+  const app = await open("./App.tsx", { width: 1400, height: 1020, platform: "linux", clock: { time } });
+  await app.press("id:do-home");
+  for (let i = 0; i < 20; i++) await app.press("id:do-wheel");
+  await app.press("id:cinema-home-guide");
+  expect(app.layout("id:cinema-channel-scroll") !== null).toBe(true);
+  solid(app, "opened mid-list");
+});
+
+test("a finger's rows stay on the page through a resize and a filter", async () => {
+  for (const page of ["guide", "home"]) {
+    const app = await open("./App.tsx", { width: 1024, height: 1100, platform: "ios", clock: { time } });
+    if (page === "home") await app.press("id:do-home");
+    const scroll = page === "home" ? "id:cinema-home-scroll" : "id:cinema-channel-scroll";
+    for (let i = 0; i < 12; i++) await app.drag(scroll, { y: -200 });
+    expect(place(app) > 9).toBe(true);
+    solid(app, "dragged");
+    for (const height of [1366, 800, 1100]) {
+      const station = place(app);
+      await app.setViewport(1024, height);
+      await app.wait(50);
+      solid(app, page + " at " + height);
+      // The top row stays. The place follows the page's middle, which moves.
+      expect(Math.abs(place(app) - station) <= 2).toBe(true);
+    }
+    await app.press("id:do-few");
+    await app.wait(50);
+    solid(app, page + " filtered", false);
+    silent(app);
+  }
+});
+
+test("a fast wheel from mid-list to both ends leaves no blank band", async () => {
+  for (const page of ["guide", "home"]) {
+    const app = await open("./App.tsx", { width: 1400, height: 1020, platform: "linux", clock: { time } });
+    if (page === "home") await app.press("id:do-home");
+    for (let i = 0; i < 20; i++) await app.press("id:do-wheel");
+    await app.press("id:do-cover");
+    await app.press("id:do-cover");
+    // Nine rows is the most one wheel event moves.
+    for (const [way, end] of [["fast", 59], ["back", 0], ["fast", 59]] as const) {
+      for (let i = 0; i < 8; i++) {
+        await app.press("id:do-" + way);
+        solid(app, `${page} ${way} ${i}`);
+      }
+      expect(place(app)).toBe(end);
+    }
+    silent(app);
+  }
+});
+
+test("half-hour programmes fill the row to the end of the ruler", async () => {
+  for (const app of [await desktop(), await phone()]) {
+    const wide = app.count("id:cinema-ruler-tick-2") === 1;
+    const ruler = box(app, "cinema-ruler"), minute = ruler.width / (wide ? 90 : 60);
+    near(box(app, "cinema-track-3-current").x, ruler.x);
+    near(box(app, "cinema-track-3-next").x, ruler.x + 30 * minute);
+    if (!wide) continue;
+    const third = box(app, "cinema-track-3-airing-0");
+    near(third.x, ruler.x + 60 * minute);
+    near(third.width, 30 * minute);
+    // One further on: the row before the cursor's is there too, and no gap.
+    expect(app.count("id:cinema-track-3-airing-1")).toBe(0);
+    // A host without them draws what it sent.
+    expect(app.count("id:cinema-track-1-airing-0")).toBe(0);
+  }
+});
+
+test("the menu lights only the section the keys are on", async () => {
+  const app = await desktop();
+  const LABELS = ["Search", "Live TV", "Settings"];
+  const lit = () => LABELS.filter((_, n) => /68EFCB/i.test(String(app.viewStyle(`id:cinema-nav-${n}-face`)?.backgroundColor))).join();
+  const at = lit();
+  expect(at).toBe("Live TV");
+  for (const label of LABELS) {
+    await app.press("id:do-menu");
+    expect(lit()).toBe(label);
+  }
+  await app.press("id:do-menu");
+  expect(lit()).toBe(at);
+  silent(app);
+});

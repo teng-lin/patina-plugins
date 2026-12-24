@@ -97,6 +97,36 @@ const gTimeTheme: Theme = { ...extensionTheme, onAccent: gInk, surface: "#1A283C
 const gQuietTheme: Theme = { ...gTimeTheme, accent: "transparent" };
 const gTime = (focused: boolean) => focused ? gTimeTheme : gQuietTheme;
 const gSpan = (wide: boolean) => wide ? 90 : 60;
+type Airing = Guide["rows"][number]["next"];
+// A row carries its own programme and the next one. Shorter ones leave room for
+// more, which the host sends as `airings`. The SDK's track draws the first two.
+function gTrack(row: () => Guide["rows"][number] | undefined, focused: () => boolean, time: () => string, wide: boolean, id: string) {
+  const others = computed(() => {
+    const item = row(), lead = Number(/:(\d{2})/.exec(time())?.[1] ?? 0) % 30, span = gSpan(wide);
+    const all = (item as {airings?: readonly Airing[]} | undefined)?.airings ?? [];
+    return all.flatMap(({title,timeSpan,startOffsetMinutes:a,endOffsetMinutes:b}) => {
+      if (!title.trim() || a === undefined || b === undefined) return [];
+      if (a === item!.next.startOffsetMinutes || (item!.state === "title" && a === item!.startOffsetMinutes)) return [];
+      const start = Math.max(0,a+lead), end = Math.min(span,b+lead);
+      return end > start ? [{title,timeSpan,start,length:end-start}] : [];
+    });
+  });
+  const theme = gTimeTheme;
+  const line = {marginHorizontal:theme.gap,fontSize:theme.bodySize,numberOfLines:1,textOverflow:"ellipsis"} as const;
+  const percent = (minutes: number): `${number}%` => `${100*minutes/gSpan(wide)}%`;
+  return <View style={{flex:1,minWidth:0,flexDirection:"row"}}>
+    <TimelineRow theme={()=>gTime(focused())} time={time} compact={()=>!wide} row={row} testID={id}/>
+    {()=>others().map((part,i)=><View testID={id+"-airing-"+i} style={{position:"absolute",top:3,bottom:3,
+      left:percent(part.start),width:percent(part.length),overflow:"hidden",justifyContent:"center",pointerEvents:"none",
+      backgroundColor:theme.surface,borderLeftWidth:1,borderColor:theme.border}}>
+      {part.length>=8?<Text style={{...line,color:theme.text,fontWeight:"600"}}>{part.title}</Text>:null}
+      {part.length>=15&&wide&&part.timeSpan?<Text style={{...line,color:theme.muted}}>{part.timeSpan}</Text>:null}
+    </View>)}
+  </View>;
+}
+// While the keys are in the menu only the button they are on is lit.
+const gSection = (f: Guide, index: number, on: boolean) =>
+  ({selected:on && !f.destinationFocus,focused:f.destinationFocus === index+1});
 const gMenuWidth = 44;
 const gGap = 5;
 const gStation = (wide: boolean) => wide ? 142 : 74;
@@ -145,7 +175,7 @@ function gNavigation(f: Guide, wide: boolean, home: Command) {
       contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
       {rows.map((item,i)=>gPill("cinema-nav-"+i,item.label,item.selected
         ? (f.compact ? f.now.run : f.toggleLayout)
-        : item.run,{selected:!!f.compact && item.selected}))}
+        : item.run,gSection(f,i,!!f.compact && item.selected)))}
     </Scroll>
   </View>;
 }
@@ -208,10 +238,19 @@ function homeFrame(wide: boolean) {
   return {hero: 0, shelf: 0, detail: false};
 }
 
-function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,time:string) {
+// The host sends nine rows at most, so in a tall window they grow to fill the
+// page. Touch keeps one of them off it, to scroll to. The frame under a menu asks
+// for the same height, or its rows would jump.
+function gFilledRow(wide: boolean, compact: boolean) {
+  const base = gRowHeight(wide), height = windowSize().height;
+  const {hero, shelf} = homeFrame(wide);
+  const page = compact ? height - 194 : height - 166 - (hero ? hero + 8 : 28) - (shelf ? shelf + 8 : 0);
+  return Math.max(base,Math.floor(page/(isTouch() ? 8 : 9))-8);
+}
+
+function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,time:string,h:number) {
   const reveal=gReveal((keys || !isTouch()) && row.focused,"end");
   const title=((row as {favorite?:boolean}).favorite?"★ ":"")+row.channel;
-  const h=gRowHeight(wide);
   const listing=gListing(row);
   return <View testID="guide-row" ref={reveal.ref} onLayout={reveal.onLayout}
     style={{flexDirection:"row",gap:gGap,height:h,flexShrink:0,alignItems:"stretch"}}>
@@ -221,19 +260,21 @@ function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,
       accessibilityLabel={gJoin([title,listing.title,listing.timeSpan,row.playing?"Playing":""])}
       style={{flexDirection:"row",gap:gGap,flex:1,minWidth:0}}>
       {gLogo(row,gStation(wide),h)}
-      <TimelineRow theme={()=>gTime(row.focused)} time={()=>time} compact={()=>!wide} row={()=>row} testID={"cinema-track-"+index}/>
+      {gTrack(()=>row,()=>row.focused,()=>time,wide,"cinema-track-"+index)}
     </View>
     <View style={{width:gMenuWidth,justifyContent:"center"}}>{gStep("cinema-guide-"+index+"-menu","•••",unlessPanned(row.menu),"Options for "+title)}</View>
   </View>
 }
 function gBands(f: Guide, wide: boolean) {
   return <View {...panWatch()} style={{gap:8,flexShrink:0}}>
-    {f.rows.map((row,index)=>gBand(row,index,wide,f.keys,f.time))}{gNowLine(()=>f.time,wide)}
+    {f.rows.map((row,index)=>gBand(row,index,wide,f.keys,f.time,gFilledRow(wide,!!f.compact)))}{gNowLine(()=>f.time,wide)}
   </View>;
 }
 
 export const guideReturn = "direct";
 export const guideLayout = "backdrop";
+// The sections are the row of buttons across the top. Patina marks its place there.
+export const sectionMenu = "top";
 
 function gShelf(first: Guide, wide: boolean, read?: GuideRead) {
   const h=wide?110:94;
@@ -388,7 +429,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
         {playing()?<View style={{position:"absolute",top:2,right:2,backgroundColor:"#68EFCB",borderRadius:8,paddingHorizontal:6}}>
           {gLine("▶",12,gInk)}</View>:null}
       </View>
-      <TimelineRow theme={()=>gTime(!!shown()?.focused)} time={cursor} compact={()=>!wide} row={shown} testID={"cinema-track-"+index()}/>
+      {gTrack(shown,()=>!!shown()?.focused,cursor,wide,"cinema-track-"+index())}
       <Each of={[item()]} key={(p: Place)=>p.offer}>{(p)=>target(p())}</Each>
     </View>
     <View style={{width:gMenuWidth,justifyContent:"center"}}>
@@ -433,7 +474,7 @@ function chromeList(stamps: () => readonly GuideStamp[], keys: () => boolean, pr
         accessibilityState={state} ref={reveal.ref} onLayout={onLayout} onPress={press}
         style={pillArea}/>;
     };
-    return <View hoverStyle={{opacity:keys()?1:0.82}} activeStyle={{opacity:0.65}}
+    return <View testID={slot().id+"-face"} hoverStyle={{opacity:keys()?1:0.82}} activeStyle={{opacity:0.65}}
       style={{minHeight:44,minWidth:44,maxWidth:260,flexShrink:0,paddingHorizontal:13,
         borderRadius:22,alignItems:"center",justifyContent:"center",backgroundColor:background()}}>
       <Text accessibilityElementsHidden style={{pointerEvents:"none",color:color(),fontSize:15,
@@ -469,8 +510,9 @@ const RUNWAY = 50;
 const MIDDLE = 4;
 const WINDOW = 9;
 
-// How far a finger had scrolled past the first of these rows. A menu draws the
-// guide anew, twice, and the rows must not jump behind it.
+// How many rows a finger had scrolled past the first of these. A menu draws the
+// guide anew, twice, and the rows must not jump behind it. A count holds when a
+// resize changes the rows' height, where points would not.
 type Spot = { at?: (f: Guide) => number };
 
 function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef | null, spot?: Spot) {
@@ -501,15 +543,27 @@ function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef |
   cleanup(() => { if (landing !== undefined) cancelAnimationFrame(landing); });
   const first = untracked(read);
   exact = atStart(first);
-  before = !atStart(first) ? RUNWAY : 0;
+  // Only a finger scrolls into the runway. Keys and wheels reveal the row at the
+  // page's end, and would leave the runway standing above the rows as a blank band.
+  before = isTouch() && !atStart(first) ? RUNWAY : 0;
   held = names(first);
-  const start = {y: before * untracked(pitch) + untracked(() => spot?.at?.(first) ?? 0)};
+  let drawn = untracked(pitch);
+  const start = {y: (before + untracked(() => spot?.at?.(first) ?? 0)) * drawn};
   y = start.y;
   if (spot) spot.at = f => {
     const [name] = names(f).keys();
-    return !isTouch() || f.keys || name === undefined || held.get(name) !== 0 ? 0 : Math.max(0,y - before * pitch());
+    return !isTouch() || f.keys || name === undefined || held.get(name) !== 0 ? 0 : Math.max(0,y / drawn - before);
   };
   const runway = signal(before);
+  // A resize changes the rows' height, also under a jump that has yet to land.
+  // Keep the same rows on the page.
+  effect(() => {
+    const now = pitch();
+    if (now === drawn) return;
+    const to = y / drawn * now;
+    drawn = now;
+    if (isTouch()) go(to);
+  });
   effect(() => {
     const f = read(), next = names(f);
     if (!isTouch() || !f.rows.length) return;
@@ -634,12 +688,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
     const action = current[0]!.frame.emptyAction;
     return action.label || action.run ? current : noActions;
   });
-  // Nine rows fill a tall page. Touch keeps one of them off it, to scroll to.
-  const base = gRowHeight(wide);
-  const height = computed(() => {
-    const room = windowSize().height - 210;
-    return Math.round(isTouch() ? Math.max(base,room/8-8) : Math.max(base,Math.min(110,room/9-8)));
-  });
+  const height = computed(() => gFilledRow(wide,true));
   let page: ScrollRef | null = null;
   const rows = guideRows(read,stamps,wide,height,()=>page);
   const focus = computed(() => gFocus(read()));
@@ -656,7 +705,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
       <Scroll testID="cinema-top-navigation" horizontal style={{flex:1,height:54}}
         contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
         {chromeList(stamps,keys,f=>(f.navigation ?? []).map((item,i)=>
-          chromePill("cinema-nav-"+i,item.label,item.selected ? f.now.run : item.run,{selected:item.selected})))}
+          chromePill("cinema-nav-"+i,item.label,item.selected ? f.now.run : item.run,gSection(f,i,item.selected))))}
       </Scroll>
     </View>
     <View style={{flex:1,minHeight:0,marginLeft:read().columnsWidth,paddingHorizontal:wide?24:10,paddingTop:10,gap:8}}>
@@ -762,7 +811,7 @@ function mountedHome(read: GuideRead, wide: boolean, spot: Spot) {
   let page: ScrollRef|null = null;
   let serial = 0;
   const stamps = computed(() => [{key: ++serial, frame: read()}]);
-  const rows = guideRows(read,stamps,wide,()=>gRowHeight(wide),()=>page,spot);
+  const rows = guideRows(read,stamps,wide,()=>gFilledRow(wide,false),()=>page,spot);
   const part = (draw: (f: Guide, current: Guide["rows"][number]|undefined) => any) => () => {
     const f = read();
     return draw(f, f.rows.find(row=>row.focused));
@@ -866,7 +915,7 @@ function renderGuide(f: Guide, spot?: Spot) {
       {!hero && gFocusLine() ? gFocusText(f.covered?"":gFocus(f)) : null}
       {hero ? gStrip(gToolPills(f)) : gStrip(...actions,gToolPills(f))}
       {gRuler(()=>f,wide)}
-      <Scroll ref={(node)=>{page=node}} contentOffset={{y:f.compact?0:untracked(()=>spot?.at?.(f) ?? 0)}} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
+      <Scroll ref={(node)=>{page=node}} contentOffset={{y:f.compact?0:untracked(()=>spot?.at?.(f) ?? 0)*(gFilledRow(wide,false)+8)}} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
         {gBands(f,wide)}
         {gEmpty(f)}
       </Scroll>
