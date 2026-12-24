@@ -51,8 +51,7 @@ def verify(kit, name, output):
                     raise SystemExit(f"{name}: {file} no longer chooses its TV pages by platform.idiom")
                 forced = code.replace('platform.idiom === "tv"', "(platform.idiom as string) !== \"\"")
                 (project / file).write_text(forced, encoding="utf-8")
-            shutil.copyfile(source / "tv/Tv.test.tsx", project / "App.test.tsx")
-            shutil.copyfile(source / "tv/focus.tsx", project / "focus.tsx")
+            (project / "App.test.tsx").write_text(join(source / "tv/Tv.test.tsx"), encoding="utf-8")
             subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
                             project / "tv-view"], check=True)
             (project / "Plugin.tsx").write_text(plugin, encoding="utf-8")

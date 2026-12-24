@@ -19,6 +19,8 @@ const box = (app: App, id: string) => app.layout("id:" + id)!;
 const PLACES: [string, string[], string][] = [
   ["a programme", [], "uhf-tv-focus"], ["a channel name", ["name"], "uhf-tv-name-focus"], ["the guide's menu", ["rail"], "uhf-tv-rail-focus"],
   ["a Home card", ["home"], "uhf-tv-focus"], ["a card's options", ["home", "name"], "uhf-tv-name-focus"],
+  ["a title", ["titles"], "uhf-tv-focus"], ["the category", ["category"], "uhf-tv-focus"], ["an episode", ["show"], "uhf-tv-focus"],
+  ["a recording", ["captures"], "uhf-tv-focus"], ["a recording's options", ["sheet"], "uhf-tv-focus"],
   ["Home's menu", ["home", "rail"], "uhf-tv-rail-focus"], ["the menu, with a name kept", ["home", "name", "rail"], "uhf-tv-rail-focus"],
 ];
 for (const [where, scenes, mark] of PLACES) {
@@ -49,6 +51,16 @@ test("each control on a page is one the remote reaches", async () => {
     expect(menu.filter((name) => !all.includes(name)).join()).toBe("");
     const rest = all.filter((name) => !menu.includes(name) && !/^(Amber|Birch|Cobalt|Dune|Ember|Fjord|Grove|Haven|Islet|Juniper) \d+, /.test(name));
     expect(rest.join()).toBe("");
+  }
+});
+
+// Patina has no stop for these, so a TV page must not draw them.
+test("library pages draw no control the remote cannot reach", async () => {
+  for (const [page, root] of [["titles", "uhf-movies"], ["show", "uhf-shows-detail"], ["captures", "uhf-recordings"], ["sheet", "uhf-recordings"]]) {
+    const app = await start(page);
+    const names = nodes(app.accessibility("id:" + root)).filter((node) => node.role === "button").map((node) => node.name as string);
+    expect(page + (names.length > 0)).toBe(page + "true");
+    expect(names.filter((name) => /^(‹|›|Close|Back|Load more|Previous|Next ›|Return to player|Movies|Shows|Options)/.test(name)).join()).toBe("");
   }
 });
 

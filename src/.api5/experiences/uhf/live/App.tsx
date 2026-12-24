@@ -21,7 +21,7 @@ const theme = { accent: "#a7d8ff", background: "#172331", text: "#ffffff", muted
 
 const focus = signal(20);
 const cursor = signal(19 * 60 + 10);
-const page = signal<"home" | "guide" | "movies" | "movie" | "recordings">("guide");
+const page = signal<"home" | "guide" | "movies" | "movie" | "recordings" | "titles" | "category" | "show" | "captures" | "sheet">("guide");
 const playing = signal(true);
 const keys = signal(false);
 const covered = signal(false);
@@ -141,9 +141,33 @@ const library = (): Recordings => ({
   status: "", error: "", emptyMessage: "", requirements: "", focusedTitle: "", focusedStatus: "", actions: [],
 } as Recordings);
 
+// Fuller libraries, as a remote moves through them.
+const LONG = "A Generated Title That Runs On Past The Width Of Its Card";
+const titles = (picking: boolean): Browse => ({
+  ...films(), previousCategory: () => note("category -1"), nextCategory: () => note("category 1"), columns: 3, category: control("Comedy", () => {}, { focused: picking }),
+  tools: [control("Search", () => {}), control("Name", () => {})], loadMore: control("Load more", () => {}), previousPage: () => {}, heroTitle: "",
+  cards: Array.from({ length: 12 }, (_, i) => ({ title: i % 4 === 1 ? LONG : "Quince " + i, isSeries: false, focused: !picking && i === 7,
+    completed: i === 2, positionSecs: i === 3 ? 600 : null, durationSecs: 1800, select: () => note("film " + i) })),
+});
+const show = (): Detail => ({
+  ...film(), kind: "shows", title: LONG, plot: "A generated plot that says a little about each of the people in it. ".repeat(4), focusArea: "episodes",
+  actions: ["Resume", "Restart", "Next episode"].map((label) => control(label, () => {})), previousPage: () => {}, nextPage: () => {},
+  seasons: Array.from({ length: 9 }, (_, i) => control("Season " + (i + 1), () => {}, { selected: i === 6 })),
+  episodes: Array.from({ length: 14 }, (_, i) => ({ ...control(`S7 E${i + 1} · ${i % 3 ? "Generated part" : LONG}`, () => {}, { focused: i === 13 }),
+    select: () => note("episode " + i), completed: i < 5, positionSecs: null, durationSecs: null })),
+});
+const captures = (sheet: boolean): Recordings => ({
+  ...library(), returnToPlayer: control("Return to player", () => {}), previousPage: () => {}, nextPage: () => {},
+  items: Array.from({ length: 9 }, (_, i) => ({ ...library().items[0], title: i % 3 === 1 ? LONG : "Generated News " + i, focused: i === 6, playing: i === 2,
+    statusLabel: i === 2 ? "Playing" : i === 4 ? "Interrupted, partly saved" : "Saved", options: () => note("options " + i) })),
+  ...(sheet ? { focusedTitle: "Generated News 6", focusedStatus: "Saved",
+    actions: [control("Play", () => {}, { focused: true }), control("Watch from start", () => {}), control("Delete", () => {}, { destructive: true })] } : {}),
+});
+
 const SCENES: Record<string, () => void> = {
   home: () => page.set("home"), guide: () => page.set("guide"), movies: () => page.set("movies"), movie: () => page.set("movie"),
-  recordings: () => page.set("recordings"), idle: () => playing.set(false), full: () => corner.set(false),
+  recordings: () => page.set("recordings"), titles: () => page.set("titles"), category: () => page.set("category"), show: () => page.set("show"),
+  captures: () => page.set("captures"), sheet: () => page.set("sheet"), idle: () => playing.set(false), full: () => corner.set(false),
   first: () => focus.set(0), last: () => focus.set(TOTAL - 1), paint: () => paint.set(paint() + 1),
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
@@ -165,7 +189,7 @@ const hubRail = () => <View testID="hub-rail" style={{ width: 76, height: 520 }}
 </View>;
 
 function Live() {
-  const surface = computed(() => page() === "movies" || page() === "movie" || page() === "recordings" ? page() : "guide");
+  const surface = computed(() => page() === "home" ? "guide" : page());
   return <View style={{ flex: 1, backgroundColor: "#141C21" }}>
     {() => { const r = previewRect(); return playing() ? <View testID="video" style={{ position: "absolute", left: r.x, top: r.y,
       width: r.width, height: r.height, backgroundImage: "linear-gradient(to bottom right, #1F7A3A 0%, #E0B021 100%)",
@@ -176,7 +200,9 @@ function Live() {
         const name = item();
         return name === "guide" ? Plugin.mountedGuide(read)
           : name === "movies" ? Plugin.views.movies(films())
-          : name === "movie" ? Plugin.views.movies(film()) : Plugin.views.recordings(library());
+          : name === "movie" ? Plugin.views.movies(film()) : name === "recordings" ? Plugin.views.recordings(library())
+          : name === "show" ? Plugin.views.shows(show()) : name === "captures" || name === "sheet" ? Plugin.views.recordings(captures(name === "sheet"))
+          : Plugin.views.movies(titles(name === "category"));
       }}</Each>
     </View>
     {() => hub() ? hubRail() : null}

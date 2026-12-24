@@ -1,6 +1,6 @@
 import { platform, computed, effect, untracked, View, windowSize } from "nsh";
 import type { ViewRef } from "nsh";
-import type { Guide, Views } from "patina-sdk";
+import type { Browse, Detail, Guide, Recordings, Views } from "patina-sdk";
 import { type LiveGuide, behindDrawer, quietGuide } from "../../shared/guide";
 import { mountedHome } from "./home";
 import { renderMedia } from "./media";
@@ -11,6 +11,7 @@ import { renderSchedule } from "./schedule";
 import { gInk, gText, gMuted } from "./theme";
 import { tvEmpty, tvGuide } from "./tv/guide";
 import { tvHome } from "./tv/home";
+import { tvBrowse, tvDetail, tvRecordings } from "./tv/library";
 
 export const api = 5;
 export const extensionTheme = { background: gInk, text: gText, muted: gMuted, accent: gText } as const;
@@ -59,7 +60,7 @@ function mountedTv(read: LiveGuide, behind: () => boolean) {
 export function mountedGuide(live: LiveGuide) {
   const behind = computed(() => behindDrawer(live()));
   const read = computed(() => behind() ? quietGuide(live()) : live());
-  if (platform.idiom === "tv") return mountedTv(read, behind);
+  if (onTv()) return mountedTv(read, behind);
   const shape = computed(() => {
     const f = read();
     if (!f.timeline || !f.rows.length || f.emptyMessage || f.columnsWidth) return "";
@@ -88,4 +89,7 @@ export function sectionRail({ items }: SectionRail) {
   }, 6);
 }
 
-export const views={guide:guideView,movies:renderMedia,shows:renderMedia,recordings:renderRecordings} satisfies Views;
+const onTv = () => platform.idiom === "tv";
+const media = (f: Browse | Detail) => !onTv() ? renderMedia(f) : f.page === "detail" ? tvDetail(f) : tvBrowse(f);
+const recordings = (f: Recordings) => onTv() ? tvRecordings(f) : renderRecordings(f);
+export const views={guide:guideView,movies:media,shows:media,recordings} satisfies Views;
