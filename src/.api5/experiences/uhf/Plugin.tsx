@@ -1749,14 +1749,20 @@ function homeFacts(f: Guide) {
   return {f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef};
 }
 
-// The Home page with a fixed frame. Everything but the one button is still
-// drawn anew from each offer.
+// Keep the page, shelf and route mounted. Cards still retire with each offer.
 function mountedHome(read: LiveGuide) {
   const first = untracked(read);
-  const { wide, short, heroHeight } = untracked(()=>homeFacts(first));
+  const { wide, short, heroHeight, cardWidth } = untracked(()=>homeFacts(first));
   let page: ScrollRef | null = null;
-  // Each update has always drawn Home from the top, then shown the focus.
-  effect(() => { read(); page?.scrollTo({y:0,animated:false}); });
+  let shelf: ScrollRef | null = null;
+  // A touch repaint must neither reset the page nor reveal the shelf through it.
+  const native = platform.idiom === "phone" || platform.idiom === "pad";
+  const follow = (f: Guide) => !native || f.keys || f === first;
+  effect(() => {
+    if (!follow(read())) return;
+    page?.scrollTo({y:0,animated:false});
+    shelf?.scrollTo({x:0,animated:false});
+  });
   const part = (draw: (h: ReturnType<typeof homeFacts>) => any) => () => draw(homeFacts(read()));
   return (
     <View
@@ -2129,14 +2135,16 @@ function mountedHome(read: LiveGuide) {
                 "Channel groups",
               )}
             </View>
+</>)}
             <Scroll
               horizontal
+              ref={(node) => { shelf = node; }}
               style={{ height: cardWidth * 0.48 + 80 }}
               contentStyle={{ flexDirection: "row", gap: 16 }}
             >
-              {f.rows.map((row, n) => {
+              {part(({f,browsingMenu}) => f.rows.map((row, n) => {
                 const item = gListing(row);
-                const focus = gReveal(row.focused && !browsingMenu);
+                const focus = gReveal(row.focused && !browsingMenu && follow(f));
                 return (
                   <View
                     testID={"uhf-guide-" + n}
@@ -2183,8 +2191,9 @@ function mountedHome(read: LiveGuide) {
                     </View>
                   </View>
                 );
-              })}
+              }))}
             </Scroll>
+{part(({current})=><>
             {current?.next.title
               ? gLine(
                   gJoin(["Next", current.next.timeSpan, current.next.title]),

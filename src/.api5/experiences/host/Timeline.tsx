@@ -16,6 +16,7 @@ function Timeline() {
   };
   const read = computed((): Guide => {
     const frame = mode();
+    const home = frame.startsWith("home");
     const short = frame === "short";
     const rows = Array.from({ length: short ? 8 : 9 }, (_, index) => {
       const id = short ? 8 - index : index;
@@ -28,9 +29,11 @@ function Timeline() {
       };
     });
     return {
-      kind: "guide", compact: true, timeline: true, rows, mountedLogo: logo, keys: frame === "keys",
+      kind: "guide", compact: true, timeline: !home, rows, mountedLogo: logo,
+      switchPage: home ? () => result.set("route") : undefined,
+      keys: frame === "keys" || frame === "homeKeys",
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
-      ...rows.find(row => row.focused)!, time: frame === "start" ? "19:00" : "19:01", description: "", source: "",
+      ...rows.find(row => row.focused)!, time: frame === "start" || frame === "home" ? "19:00" : "19:01", description: "", source: "",
       emptyMessage: "", emptyAction: control, menu: control, now: control, groups: control,
       covered: false, columnsOpen: false, columnsWidth: 0,
       preview: { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
@@ -38,7 +41,7 @@ function Timeline() {
   });
   return <View style={{flex:1}}>
     <View style={{height:44,flexDirection:"row"}}>
-      {["short","last","repaint","keys","count"].map(name =>
+      {["short","last","repaint","keys","count","home","homePaint","homeKeys"].map(name =>
         <View testID={name} style={{width:48}} onPress={() =>
           name === "count" ? result.set("mounts " + mounts) : mode.set(name)}/>)}
       <Text>{result()}</Text>

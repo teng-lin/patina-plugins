@@ -214,15 +214,23 @@ const rowKey = (row: Guide["rows"][number]): RowId => {
 };
 
 // One value holds the row, its place and its offer, so they cannot disagree.
-type Place = {view: number; offer: number; index: number; keys: boolean; row: Guide["rows"][number]};
+type Place = {view: number; offer: number; index: number; row: Guide["rows"][number]};
 type MountedLogo = (row: () => Guide["rows"][number] | undefined) => ReturnType<NonNullable<Guide["rows"][number]["logo"]>>;
-function mountedBand(item: () => Place, wide: boolean, cursor: () => string, logo?: MountedLogo) {
+// Only geometry is shared across offers. Each hit still captures its own commands.
+const hitArea = {position:"absolute",left:0,right:0,top:0,bottom:0} as const;
+const pillArea = {...hitArea,borderRadius:22} as const;
+
+function mountedBand(item: () => Place, index: () => number, wide: boolean,
+                     cursor: () => string, keys: () => boolean, logo?: MountedLogo) {
   const row = (): Guide["rows"][number] | undefined => item().row;
   const focused = computed(() => !!row()?.focused);
   const listing = () => gListing(row());
   const channel = computed(() => row()?.channel ?? "");
   const label = computed(() => listing().title || channel());
-  const span = computed(() => gJoin([listing().live ? "LIVE" : "", listing().timeSpan]) || " ");
+  const span = computed(() => {
+    const {live,timeSpan} = listing();
+    return live ? (timeSpan ? "LIVE  ·  " + timeSpan : "LIVE") : timeSpan || " ";
+  });
   const next = computed(() => row()?.next.title || "");
   const time = computed(() => row()?.next.timeSpan || " ");
   const playing = computed(() => !!row()?.playing);
@@ -230,7 +238,6 @@ function mountedBand(item: () => Place, wide: boolean, cursor: () => string, log
   const h = wide ? 66 : 76;
   const sub = () => focused() ? "#204842" : gMuted;
   let node: ViewRef | null = null;
-  const keys = computed(() => item().keys);
   const touch = platform.idiom === "phone" || platform.idiom === "pad";
   const reveal = () => {
     // Preserve native scroll until keyboard focus resumes, even on the same row.
@@ -250,7 +257,7 @@ function mountedBand(item: () => Place, wide: boolean, cursor: () => string, log
     const name = gJoin([title,program.title,program.timeSpan,item.playing?"Playing":""]);
     return <View accessible role={role} accessibilityLabel={name}
       onPress={select} onLongPress={menu} onContextMenu={menu}
-      style={{position:"absolute",left:0,right:0,top:0,bottom:0}}/>;
+      style={hitArea}/>;
   };
   const menu = (offer: Place) => {
     const item = offer.row;
@@ -260,12 +267,12 @@ function mountedBand(item: () => Place, wide: boolean, cursor: () => string, log
     const run = item.menu;
     return <View testID={id} accessible role="button"
       accessibilityLabel={"Options for "+title} accessibilityState={{disabled:false,selected:false}}
-      onPress={run} style={{position:"absolute",left:0,right:0,top:0,bottom:0,borderRadius:22}}/>;
+      onPress={run} style={pillArea}/>;
   };
   const hasMenu = computed(() => !!row()?.menu);
   return <View testID="guide-row" ref={(v)=>{node=v}} onLayout={reveal}
     style={{flexDirection:"row",gap:5,height:h,flexShrink:0,alignItems:"stretch"}}>
-    <View testID={"cinema-guide-"+item().index} hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}}
+    <View testID={"cinema-guide-"+index()} hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}}
       style={{flexDirection:"row",gap:5,flex:1.75,minWidth:0}}>
       <View accessible={false} style={{width,height:h,flexShrink:0,overflow:"hidden",borderRadius:10,
         alignItems:"center",justifyContent:"center",backgroundColor:"#1B2B42",paddingHorizontal:4,pointerEvents:"none"}}>
@@ -311,14 +318,13 @@ function chromePill(id: string, label: string, run?: Command, state?: Partial<Co
     color: white ? gInk : destructive ? gLive : run ? gText : gMuted };
 }
 type Pill = ReturnType<typeof chromePill> & {route?: Command};
-function chromeList(stamps: () => readonly GuideStamp[], project: (frame: Guide) => (Pill|null)[]) {
+function chromeList(stamps: () => readonly GuideStamp[], keys: () => boolean, project: (frame: Guide) => (Pill|null)[]) {
   const slots = computed(() => {
     const {key,frame} = stamps()[0]!;
     return project(frame).filter((p): p is Pill => !!p?.label).map(p=>({...p,key}));
   });
   // As before retention, keys put out a resting mouse's highlight. frame.keys is
   // the app's input mode. Keep hoverStyle present or NSH stops tracking hover.
-  const keys = computed(() => stamps()[0]!.frame.keys);
   return <Each of={slots()} key={p=>p.id}>{slot=>{
     const label = computed(()=>slot().label);
     const color = computed(()=>slot().color);
@@ -331,7 +337,7 @@ function chromeList(stamps: () => readonly GuideStamp[], project: (frame: Guide)
       const onLayout = reveal.onLayout;
       return <View testID={id} accessible role="button" accessibilityLabel={name}
         accessibilityState={state} ref={reveal.ref} onLayout={onLayout} onPress={press}
-        style={{position:"absolute",left:0,right:0,top:0,bottom:0,borderRadius:22}}/>;
+        style={pillArea}/>;
     };
     return <View hoverStyle={{opacity:keys()?1:0.82}} activeStyle={{opacity:0.65}}
       style={{minHeight:44,minWidth:44,maxWidth:260,flexShrink:0,paddingHorizontal:13,
@@ -387,14 +393,22 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
   // Optional host renderer, one per lease. Older hosts draw a logo per projection.
   const hook: unknown = untracked(() => (read() as {mountedLogo?: unknown}).mountedLogo);
   const logo = typeof hook === "function" ? hook as MountedLogo : undefined;
+  const keys = computed(() => read().keys);
   const assign = recycledKeys();
   const places = computed((): Place[] => {
     const {key, frame} = stamps()[0]!;
     const views = assign(frame.rows.map(rowKey));
-    return frame.rows.map((row,index)=>({view:views[index]!,offer:key,index,keys:frame.keys,row}));
+    return frame.rows.map((row,index)=>({view:views[index]!,offer:key,index,row}));
   });
   const clock = computed(() => read().time || "Programme");
   const empty = computed(() => read().emptyMessage);
+  // Match gControl's fallback and keep an absent action out of the keyed list.
+  const noActions: readonly GuideStamp[] = [];
+  const actions = computed(() => {
+    const current = stamps();
+    const action = current[0]!.frame.emptyAction;
+    return action.label || action.run ? current : noActions;
+  });
   const input = createGuideInput(read);
   let page: ScrollRef | null = null;
   const home = (f: Guide): Pill[] => {
@@ -406,17 +420,17 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
   };
   return <View testID="cinema-guide" style={{flex:1,minHeight:0,backgroundColor:gInk}}>
     <View style={{flexDirection:"row",height:58,flexShrink:0,alignItems:"center",gap:8,paddingHorizontal:wide?24:10}}>
-      {chromeList(stamps,home)}
+      {chromeList(stamps,keys,home)}
       <Scroll testID="cinema-top-navigation" horizontal style={{flex:1,height:54}}
         contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
-        {chromeList(stamps,f=>(f.navigation ?? []).map((item,i)=>
+        {chromeList(stamps,keys,f=>(f.navigation ?? []).map((item,i)=>
           chromePill("cinema-nav-"+i,item.label,item.selected ? f.now.run : item.run,{selected:item.selected})))}
       </Scroll>
     </View>
     <View style={{flex:1,minHeight:0,marginLeft:read().columnsWidth,paddingHorizontal:wide?24:10,paddingTop:10,gap:8}}>
       <View style={{height:54,flexShrink:0}}>
         <Scroll horizontal style={{height:54}} contentStyle={{flexDirection:"row",alignItems:"center",gap:7}}>
-          {chromeList(stamps,f=>chromeTools(f,wide))}
+          {chromeList(stamps,keys,f=>chromeTools(f,wide))}
         </Scroll>
       </View>
       <View style={{flexDirection:"row",height:24,flexShrink:0,gap:5,alignItems:"center"}}>
@@ -429,12 +443,12 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
         scrollable={input.scrollable()}
         style={{flex:1,minHeight:0}} contentStyle={{gap:8,paddingBottom:8}}>
       <View onWheel={input.wheel()} style={{gap:8,flexShrink:0}}>
-        <Each of={places()} key={(p: Place)=>p.view}>{(p)=>mountedBand(p,wide,clock,logo)}</Each>
+        <Each of={places()} key={(p: Place)=>p.view}>{(p,index)=>mountedBand(p,index,wide,clock,keys,logo)}</Each>
       </View>
       {touchPages(read)}
       {empty()?<Text style={{color:gText,fontSize:17,paddingVertical:14}}>{empty()}</Text>:null}
       <View style={{flexDirection:"row"}}>
-        <Each of={stamps()} key={(s: GuideStamp)=>s.key}>{s=>gControl("cinema-guide-empty-action",s().frame.emptyAction,"Action")}</Each>
+        <Each of={actions()} key={(s: GuideStamp)=>s.key}>{s=>gControl("cinema-guide-empty-action",s().frame.emptyAction,"Action")}</Each>
       </View>
       </Scroll>
     </View>

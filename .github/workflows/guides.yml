@@ -13,6 +13,8 @@ jobs:
   packages:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      release_digest: ${{ steps.release.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,22 +50,54 @@ jobs:
           path: assets/
           if-no-files-found: error
 
+      - name: Stage versioned assets from the reviewed checkout
+        id: release
+        shell: bash
+        if: github.repository == 'teng-lin/patina-plugins' && github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/guides-v')
+        run: |
+          export LC_ALL=C
+          commit=$(git rev-parse HEAD)
+          test "$commit" = "$GITHUB_SHA"
+          python3 -B src/guide_release.py assets release "$GITHUB_REF_NAME" "$commit"
+          cd release
+          sha256sum guides.json
+          wc -c guides.json
+          digest=$(sha256sum guides.json *.zip | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.release.outcome == 'success'
+        with:
+          name: guide-release
+          path: release/
+          if-no-files-found: error
+
   draft:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/guides-v')
+    if: github.repository == 'teng-lin/patina-plugins' && github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/guides-v')
     needs: packages
+    timeout-minutes: 5
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: guide-packages
+          name: guide-release
           path: assets
+      - name: Check the complete asset set after transfer
+        working-directory: assets
+        env:
+          EXPECTED: ${{ needs.packages.outputs.release_digest }}
+        shell: bash
+        run: |
+          export LC_ALL=C
+          digest=$(sha256sum guides.json *.zip | sha256sum)
+          test "${digest%% *}" = "$EXPECTED"
       - name: Stage a draft for maintainer review
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" assets/guides.json assets/*.zip \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
             --title "Patina guides $GITHUB_REF_NAME" \
-            --notes "Experimental API 5 plugins for trusted desktop development builds. See src/README.md and src/guides.json at this tag for verification and setup."
+            --notes "Experimental API 5 plugins for trusted desktop development builds. Source $GITHUB_SHA. See src/README.md at this tag to reproduce and verify guides.json and the ZIPs."
