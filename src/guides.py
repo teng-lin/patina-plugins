@@ -35,6 +35,12 @@ def verify(kit, name, output):
             (project / "App.test.tsx").write_text(timeline)
             subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
                             project / "timeline-view"], check=True)
+        # An experience can bring journeys of its own beside its plugin.
+        if (source / "Guide.tsx").is_file():
+            shutil.copyfile(source / "Guide.tsx", project / "App.tsx")
+            shutil.copyfile(source / "Guide.test.tsx", project / "App.test.tsx")
+            subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
+                            project / "guide-view"], check=True)
         for file in ("App.tsx", "App.test.tsx"):
             shutil.copyfile(tests / file, project / file)
         subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name, output],

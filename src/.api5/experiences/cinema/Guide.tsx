@@ -1,0 +1,71 @@
+// Synthetic long list for Cinema's timeline. It keeps the player's contract:
+// nine rows around one place, and commands that die with their frame.
+import { computed, mount, signal, Text, View } from "nsh";
+import type { Guide } from "patina-sdk";
+import { mountedGuide } from "./Plugin";
+
+const COUNT = 60, HALF = 30;
+const OPENED = new Date().getHours() * 60 + new Date().getMinutes();
+const clock = (minute: number) =>
+  String(Math.floor(minute / 60) % 24).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
+
+function Host() {
+  const place = signal(0);
+  const cursor = signal(OPENED);
+  const home = signal(false);
+  const keys = signal(false);
+  const log = signal<readonly string[]>([]);
+  let frames = 0;
+  const control = { label: "", focused: false, selected: false, destructive: false };
+  const read = computed((): Guide => {
+    const at = place(), minute = cursor(), mine = ++frames;
+    // A command kept past its frame is a defect. The player would drop it.
+    const did = (name: string, run: () => void) => () => {
+      log.set([...log(), mine === frames ? name : "STALE " + name]);
+      if (mine === frames) run();
+    };
+    const move = (steps: number) => did("rows " + steps, () => place.set(Math.max(0, Math.min(COUNT - 1, at + steps))));
+    const first = Math.max(0, Math.min(at - 4, COUNT - 9));
+    const rows = Array.from({ length: 9 }, (_, i) => {
+      const id = first + i;
+      // Every fourth station has half-hour programmes, the others an hour.
+      const long = id % 4 === 1 ? HALF : 2 * HALF;
+      const start = Math.floor(minute / long) * long, end = start + long;
+      return {
+        rowKey: "row-" + id, channel: "Station " + id, title: "Show " + id + " at " + clock(start),
+        timeSpan: clock(start) + "–" + clock(end), state: "title", live: start <= OPENED && OPENED < end,
+        focused: id === at, playing: false,
+        startOffsetMinutes: start - minute, endOffsetMinutes: end - minute,
+        next: { title: "After " + id, timeSpan: clock(end) + "–" + clock(end + 60),
+          startOffsetMinutes: end - minute, endOffsetMinutes: end + 60 - minute },
+        select: did("TUNE " + id, () => {}), menu: did("menu " + id, () => {}),
+      };
+    });
+    const row = rows[at - first];
+    return {
+      kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys(), time: clock(minute),
+      theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
+      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: control,
+      now: control, state: "ready", covered: false, columnsOpen: false, columnsWidth: 0,
+      preview: { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
+      toggleLayout: did("page", () => home.set(!home())),
+      rowUp: at ? move(-1) : undefined, rowDown: at < COUNT - 1 ? move(1) : undefined,
+      rowsUp: at ? move(-9) : undefined, rowsDown: at < COUNT - 1 ? move(9) : undefined,
+      wheelRows: (steps: number) => move(steps)(),
+      earlier: did("earlier", () => cursor.set(minute - HALF)), later: did("later", () => cursor.set(minute + HALF)),
+    };
+  });
+  const press: Record<string, () => void> = {
+    keys: () => keys.set(true), down: () => read().rowDown?.(), up: () => read().rowUp?.(),
+    later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
+  };
+  return <View style={{ flex: 1 }}>
+    <View style={{ flexDirection: "row", height: 20 }}>
+      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 40 }} onPress={run} />)}
+      <Text testID="place">{"at " + place()}</Text>
+      <Text testID="log">{"log:" + log().join("|")}</Text>
+    </View>
+    {mountedGuide(read)}
+  </View>;
+}
+mount(Host);
