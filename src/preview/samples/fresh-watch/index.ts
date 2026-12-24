@@ -1,26 +1,17 @@
-import { definePlugin } from "../../sdk/index.ts";
+import { defineList } from "../../sdk/list.ts";
 
-export const plugin = definePlugin({
-  api: 1,
+export const plugin = defineList({
   id: "patina.sports-favorites",
   version: "1.0.0",
-  permissions: ["sports.read"],
-  contributions: [
-    {
-      kind: "widget",
-      id: "sports-favorites",
-      async run(ctx, q) {
-        const page = await ctx.read("sports.read", q);
-
-        return {
-          ...page,
-          title: page.cards.length
-            ? "Sports favorites"
-            : q.query.trim()
-              ? "No sports favorites match your search."
-              : "No sports favorites to show.",
-        };
-      },
-    },
-  ],
+  kind: "widget",
+  name: "sports-favorites",
+  read: "sports.read",
+  present: (page, q) => ({
+    ...page,
+    title: page.cards.length
+      ? "Sports favorites"
+      : q.query.trim()
+        ? "No sports favorites match your search."
+        : "No sports favorites to show.",
+  }),
 });

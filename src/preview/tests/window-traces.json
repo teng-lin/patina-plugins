@@ -1,0 +1,56 @@
+{
+  "schema": "patina.p79.window-activation-traces.v1",
+  "traces": [
+    {
+      "id": "T1-suspend-resume-fresh-epoch",
+      "proof": "Proofs.trace_t1_suspend_resume_fresh_epoch",
+      "steps": [
+        { "op": "mount", "window": "A", "expectActivation": 1 },
+        { "op": "startOp", "window": "A", "expectReq": 1 },
+        { "op": "suspend", "window": "A" },
+        { "op": "resume", "window": "A", "expectActivation": 2 },
+        { "op": "commit", "window": "A", "activation": 1, "req": 1, "expectCommitted": false, "expectCommits": 0 },
+        { "op": "startOp", "window": "A", "expectReq": 2 },
+        { "op": "commit", "window": "A", "activation": 2, "req": 2, "expectCommitted": true, "expectCommits": 1 }
+      ]
+    },
+    {
+      "id": "T2-pending-op-replaced-same-mount",
+      "proof": "Proofs.trace_t2_pending_op_replaced_same_mount",
+      "steps": [
+        { "op": "mount", "window": "A", "expectActivation": 1 },
+        { "op": "startOp", "window": "A", "expectReq": 1 },
+        { "op": "startOp", "window": "A", "expectReq": 2 },
+        { "op": "commit", "window": "A", "activation": 1, "req": 1, "expectCommitted": false, "expectCommits": 0 },
+        { "op": "commit", "window": "A", "activation": 1, "req": 2, "expectCommitted": true, "expectCommits": 1 },
+        { "op": "commit", "window": "A", "activation": 1, "req": 2, "expectCommitted": false, "expectCommits": 1 }
+      ]
+    },
+    {
+      "id": "T3-dispose-fences-pending-op",
+      "proof": "Proofs.trace_t3_dispose_fences_pending_op",
+      "steps": [
+        { "op": "mount", "window": "A", "expectActivation": 1 },
+        { "op": "startOp", "window": "A", "expectReq": 1 },
+        { "op": "dispose", "window": "A" },
+        { "op": "commit", "window": "A", "activation": 1, "req": 1, "expectCommitted": false, "expectCommits": 0 },
+        { "op": "resume", "window": "A", "expectPhase": "disposed" }
+      ]
+    },
+    {
+      "id": "T4-peer-window-unaffected",
+      "proof": "Proofs.trace_t4_peer_window_unaffected",
+      "steps": [
+        { "op": "mount", "window": "A", "expectActivation": 1 },
+        { "op": "startOp", "window": "A", "expectReq": 1 },
+        { "op": "mount", "window": "B", "expectActivation": 1 },
+        { "op": "startOp", "window": "B", "expectReq": 1 },
+        { "op": "suspend", "window": "A" },
+        { "op": "resume", "window": "A", "expectActivation": 2 },
+        { "op": "startOp", "window": "A", "expectReq": 2 },
+        { "op": "dispose", "window": "A" },
+        { "op": "commit", "window": "B", "activation": 1, "req": 1, "expectCommitted": true, "expectCommits": 1 }
+      ]
+    }
+  ]
+}

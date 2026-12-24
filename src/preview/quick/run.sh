@@ -5,7 +5,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); nsh=$(command -v "${NSH_CLI:-nsh}") || { echo "quick: set NSH_CLI to NSH 0.9.0" >&2; exit 1; }
 nsh=$(realpath "$nsh"); work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-copy() { mkdir -p "$1/samples" "$1/quick"; cp -r "$here/../sdk" "$1/"; cp -r "$here"/../samples/fresh-{cinema,guide,watch,widget} "$1/samples/"; cp "$here"/{cases.ts,App.tsx,quick.test.tsx} "$1/quick/"; }
+copy() { mkdir -p "$1/samples" "$1/quick"; cp -r "$here/../sdk" "$1/"; cp -r "$here"/../samples/fresh-{cinema,guide,watch,widget} "$1/samples/"; cp "$here"/{cases.ts,lifecycle.ts,App.tsx,quick.test.tsx} "$1/quick/"; }
 quickjs() { (cd "$1/quick" && timeout 60 "$nsh" test "${@:2}" quick.test.tsx) > "$1/log" 2>&1; }
 
 timeout 60 node --test "$here/cases.test.mjs" > "$work/node.log" 2>&1 || { cat "$work/node.log"; exit 1; }

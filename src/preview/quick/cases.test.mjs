@@ -21,3 +21,8 @@ test("nothing outside the language is used", { timeout: 20000 }, async () => {
   try { void globalThis.process; trapped = used.splice(0); await runCases(); } finally { for (const f of undo) f(); }
   assert.deepEqual([trapped, used], [["process"], []]);
 });
+
+import { selfCheck } from "./lifecycle.ts";
+test("window and request lifetime", async () => {
+  assert.equal(await selfCheck(), "lifecycle cases=27 cycles=100 failed=0");
+});
