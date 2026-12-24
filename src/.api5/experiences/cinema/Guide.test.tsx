@@ -121,3 +121,13 @@ test("a finger on Home reaches later stations and then the top again", async () 
   expect(app.layout("id:cinema-live-home")?.clipped).toBe(false);
   silent(app);
 });
+
+test("a press on a row opens that station once", async () => {
+  for (const page of ["guide", "home"]) {
+    const app = await desktop();
+    if (page === "home") await app.press("id:do-home");
+    const before = log(app);
+    await app.press("id:cinema-guide-1 >> role:button");
+    expect(log(app).slice(before.length).replace("|", "")).toBe("TUNE 1");
+  }
+});
