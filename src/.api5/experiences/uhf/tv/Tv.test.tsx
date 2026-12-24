@@ -104,18 +104,22 @@ test("the keys named on the page follow the focus", async () => {
 
 // The map itself, as data. Every combination of the facts a move depends on.
 const FACTS: TvFacts[] = (["live", "past", "upcoming", "none"] as const).flatMap((airing) =>
-  Array.from({ length: 32 }, (_, bits) => ({ airing, playing: !!(bits & 1), earlier: !!(bits & 2), later: !!(bits & 4),
-    before: !!(bits & 8), after: !!(bits & 16) })));
+  Array.from({ length: 512 }, (_, bits) => ({ airing, playing: !!(bits & 1), earlier: !!(bits & 2), later: !!(bits & 4),
+    before: !!(bits & 8), after: !!(bits & 16), above: !!(bits & 32), below: !!(bits & 64),
+    seasons: !!(bits & 128), episodes: !!(bits & 256) })));
 const PAGES = Object.keys(tvFocusMap) as (keyof typeof tvFocusMap)[];
 const places = (page: keyof typeof tvFocusMap) => Object.keys(tvFocusMap[page]) as TvPlace[];
 const ARROWS: TvKey[] = ["up", "down", "left", "right"];
+// Every move a key can make from a place, whatever the facts.
+const possible = (page: keyof typeof tvFocusMap, at: TvPlace, key: TvKey) => {
+  const moves = tvFocusMap[page][at]![key], always = moves.findIndex((move) => !move.when);
+  return always < 0 ? moves : moves.slice(0, always + 1);
+};
 // The places some press from `at` can lead to, itself included, within `presses`.
 const within = (page: keyof typeof tvFocusMap, at: TvPlace, presses: number, keys: TvKey[]) => {
   const seen = new Set<TvPlace>([at]);
-  for (let n = 0; n < presses; n++) for (const from of [...seen]) for (const key of keys) for (const facts of FACTS) {
-    const to = tvMove(page, from, key, facts)?.to;
-    if (to) seen.add(to);
-  }
+  for (let n = 0; n < presses; n++) for (const from of [...seen]) for (const key of keys)
+    for (const { to } of possible(page, from, key)) if (to) seen.add(to);
   return seen;
 };
 
@@ -133,20 +137,21 @@ test("OK and Back always do something, and no list wraps", () => {
     for (const key of ARROWS) {
       const move = tvMove(page, at, key, facts);
       if (move?.step) expect(move.step < 0 ? facts.before : facts.after).toBe(true);
+      if (move?.row) expect(move.row < 0 ? facts.above : facts.below).toBe(true);
       if (move?.time) expect(move.time < 0 ? facts.earlier : facts.later).toBe(true);
     }
   }
 });
 
-test("whatever the Menu key opens, OK opens somewhere on the same page", () => {
+test("whatever the Menu key opens, the arrows and OK open on the same page", () => {
   for (const page of PAGES) {
-    const acts = (key: TvKey) => places(page).flatMap((at) => FACTS.map((facts) => tvMove(page, at, key, facts)?.act)).filter(Boolean);
-    expect(page + acts("menu").filter((act) => !acts("ok").includes(act)).join()).toBe(page);
+    const acts = (key: TvKey) => places(page).flatMap((at) => possible(page, at, key).map((move) => move.act)).filter(Boolean);
+    expect(page + acts("menu").filter((act) => !(["ok", ...ARROWS] as TvKey[]).some((key) => acts(key).includes(act))).join()).toBe(page);
   }
 });
 
 test("an earlier programme is a stop only while it can still be played", () => {
-  const facts = { airing: "live", playing: false, later: true, before: true, after: true } as const;
+  const facts = { airing: "live", playing: false, later: true, before: true, after: true, above: true, below: true, seasons: false, episodes: false } as const;
   expect(tvMove("guide", "programme", "left", { ...facts, earlier: true })?.time).toBe(-1);
   expect(tvMove("guide", "programme", "left", { ...facts, earlier: false })?.to).toBe("name");
 });
