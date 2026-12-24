@@ -1,4 +1,4 @@
-import { platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type GestureResponderEvent, type ScrollEvent, type ViewRef, type ScrollRef, type ImageAsset, type WheelEvent, windowSize } from "nsh";
+import { platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type GestureResponderEvent, type PressEvent, type ScrollEvent, type ViewRef, type ScrollRef, type ImageAsset, windowSize } from "nsh";
 import { createGuideInput, recycledKeys, TimelineRow, TimelineRuler } from "patina-sdk";
 import type { Browse, Command, Control, Detail, Guide, Recordings, Theme, Views } from "patina-sdk";
 export const api = 5;
@@ -15,7 +15,7 @@ function gJoin(parts: readonly string[], separator = "  ·  ") {
 }
 
 // A frame can be replaced before its first layout.
-function gReveal(focused: boolean) {
+function gReveal(focused: boolean, vertical: "end" | "nearest" = "nearest") {
   if (!focused) return {};
   let node: ViewRef | null = null;
   return {
@@ -23,13 +23,14 @@ function gReveal(focused: boolean) {
       node = current;
     },
     onLayout: () => {
-      node?.reveal({ horizontal: "nearest", vertical: "nearest", animated: false });
+      node?.reveal({ horizontal: "nearest", vertical, animated: false });
       node = null;
     },
   };
 }
 
-function gPill(id: string, label: string, run?: Command, state?: Partial<Control>, name = label, keys?: () => boolean) {
+type Press = Command | ((e: PressEvent) => void);
+function gPill(id: string, label: string, run?: Press, state?: Partial<Control>, name = label, keys?: () => boolean) {
   if (!label) return null;
   const { focused = false, selected = false, destructive = false } = state ?? {};
   const white = focused || selected;
@@ -76,7 +77,7 @@ function gControl(id: string, control: Control, fallback: string, suffix = "") {
   return gPill(id, label && label + suffix, control.run, control, label);
 }
 
-function gStep(id: string, label: string, run?: Command, name = label) {
+function gStep(id: string, label: string, run?: Press, name = label) {
   return run ? gPill(id, label, run, undefined, name) : null;
 }
 
@@ -169,26 +170,64 @@ function gListing(row?: Guide["rows"][number]) {
     : { title: "", timeSpan: "", live: false };
 }
 
+// Android still presses a row when the finger that went down on it panned
+// within it. A touch that moved is no choice, until the next touch. A key's or
+// a screen reader's press has no clicks and stays one. Whatever is guarded stands
+// in a watched view. Watching the whole guide would start its scrolls late.
+const panned = { x: 0, y: 0, moved: false };
+const panWatch = () => !isTouch() ? {} : {
+  onTouchStartCapture: (e: GestureResponderEvent) => {
+    if (e.touches.length === 1) Object.assign(panned, { x: e.pageX, y: e.pageY, moved: false });
+  },
+  onTouchMoveCapture: (e: GestureResponderEvent) => {
+    if (Math.hypot(e.pageX - panned.x, e.pageY - panned.y) > 10) panned.moved = true;
+  },
+};
+const unlessPanned = (run?: Command) => run && ((e: PressEvent) => {
+  if (!panned.moved || !e.clickCount) run();
+});
+
+// A phone on its side takes the lower rows, still 66 points for a finger.
+const gRowHeight = (wide: boolean) => wide || windowSize().height < 480 ? 66 : 76;
+// The line naming the focused programme gives way first. Its row says the same.
+const gFocusLine = () => windowSize().height >= 345;
+
+// Only the rows scroll on Home, so what stands above them is cut to the window.
+// Three rows stay in view beside the artwork. The channel strip, which repeats
+// the rows, goes first, then the description. A phone on its side keeps one
+// strip of buttons in place of the artwork.
+function homeFrame(wide: boolean) {
+  const height = windowSize().height, pitch = gRowHeight(wide) + 8;
+  const room = height - 166; // Without navigation, tools, ruler and their gaps.
+  const spare = room - 3 * pitch - 8;
+  const full = wide ? Math.max(260, Math.min(380, height * 0.32)) : 214;
+  const least = wide ? 196 : 172, small = 122, shelf = wide ? 156 : 140;
+  if (spare - shelf - 8 >= least) return {hero: Math.min(full, spare - shelf - 8), shelf, detail: true};
+  if (spare >= least) return {hero: Math.min(full, spare), shelf: 0, detail: true};
+  if (room - small - 8 >= 2.4 * pitch) return {hero: small, shelf: 0, detail: false};
+  return {hero: 0, shelf: 0, detail: false};
+}
+
 function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,time:string) {
-  const reveal=gReveal(keys && row.focused);
+  const reveal=gReveal((keys || !isTouch()) && row.focused,"end");
   const title=((row as {favorite?:boolean}).favorite?"★ ":"")+row.channel;
-  const h=wide?66:76;
+  const h=gRowHeight(wide);
   const listing=gListing(row);
   return <View testID="guide-row" ref={reveal.ref} onLayout={reveal.onLayout}
     style={{flexDirection:"row",gap:gGap,height:h,flexShrink:0,alignItems:"stretch"}}>
     <View testID={"cinema-guide-"+index} accessible role={row.select?"button":undefined}
-      hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}} onPress={row.select}
-      onLongPress={row.menu} onContextMenu={row.menu}
+      hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}} onPress={unlessPanned(row.select)}
+      onLongPress={unlessPanned(row.menu)} onContextMenu={row.menu}
       accessibilityLabel={gJoin([title,listing.title,listing.timeSpan,row.playing?"Playing":""])}
       style={{flexDirection:"row",gap:gGap,flex:1,minWidth:0}}>
       {gLogo(row,gStation(wide),h)}
       <TimelineRow theme={()=>gTime(row.focused)} time={()=>time} compact={()=>!wide} row={()=>row} testID={"cinema-track-"+index}/>
     </View>
-    <View style={{width:gMenuWidth,justifyContent:"center"}}>{gStep("cinema-guide-"+index+"-menu","•••",row.menu,"Options for "+title)}</View>
+    <View style={{width:gMenuWidth,justifyContent:"center"}}>{gStep("cinema-guide-"+index+"-menu","•••",unlessPanned(row.menu),"Options for "+title)}</View>
   </View>
 }
 function gBands(f: Guide, wide: boolean) {
-  return <View style={{gap:8,flexShrink:0}}>
+  return <View {...panWatch()} style={{gap:8,flexShrink:0}}>
     {f.rows.map((row,index)=>gBand(row,index,wide,f.keys,f.time))}{gNowLine(()=>f.time,wide)}
   </View>;
 }
@@ -214,7 +253,7 @@ function gShelf(first: Guide, wide: boolean, read?: GuideRead) {
       const listing=gListing(row);
       return <View ref={reveal.ref} onLayout={reveal.onLayout} testID={"cinema-channel-"+i}
         accessible role={row.select?"button":undefined} accessibilityLabel={gJoin([row.channel,listing.title])}
-        hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}} onPress={row.select} onLongPress={row.menu} onContextMenu={row.menu}
+        hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}} onPress={unlessPanned(row.select)} onLongPress={unlessPanned(row.menu)} onContextMenu={row.menu}
         style={{width:w,height:h,overflow:"hidden",borderRadius:14,backgroundColor:"#151E30",borderWidth:2,borderColor:row.focused?"#68EFCB":"#223149"}}>
         {gLogo(row,w-4,h-38)}
         <View style={{paddingHorizontal:12,height:34,justifyContent:"center"}}>
@@ -229,21 +268,42 @@ function gShelf(first: Guide, wide: boolean, read?: GuideRead) {
   </Scroll>
 }
 
-function gTools(f: Guide) {
+function gToolPills(f: Guide) {
   const current = f.rows.find(row=>row.focused);
   const {preview} = f;
   const canOpen = preview.playing && preview.open;
-  return <View style={{height:54,flexShrink:0}}>
-        <Scroll horizontal style={{height:54}} contentStyle={{flexDirection:"row",alignItems:"center",gap:7}}>
-          {gPill("cinema-guide-groups",f.columnsOpen?"Close groups":"Groups  ▾",f.columnsOpen?f.closeColumns:f.groups.run,{selected:f.columnsOpen})}
-          {gControl("cinema-guide-now",f.now,"Now")}
-          {f.compact && canOpen?gPill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}):null}
-          {f.allChannels?gControl("cinema-schedule-all",f.allChannels,"All channels"):null}
-          {f.favorites?gControl("cinema-home-favorites",f.favorites,"Favorites"):null}
-          {!current?gControl("cinema-guide-menu",f.menu,"Menu"):null}
-        </Scroll>
-      </View>;
+  return [
+    gPill("cinema-guide-groups",f.columnsOpen?"Close groups":"Groups  ▾",f.columnsOpen?f.closeColumns:f.groups.run,{selected:f.columnsOpen}),
+    gControl("cinema-guide-now",f.now,"Now"),
+    f.compact && canOpen?gPill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}):null,
+    f.allChannels?gControl("cinema-schedule-all",f.allChannels,"All channels"):null,
+    f.favorites?gControl("cinema-home-favorites",f.favorites,"Favorites"):null,
+    !current?gControl("cinema-guide-menu",f.menu,"Menu"):null,
+  ];
 }
+function gStrip(...parts: any[]) {
+  return <View {...panWatch()} style={{height:54,flexShrink:0}}>
+    <Scroll horizontal style={{height:54}} contentStyle={{flexDirection:"row",alignItems:"center",gap:7}}>{parts}</Scroll>
+  </View>;
+}
+
+// What Home says about the focused programme.
+function gHeadline(f: Guide, size: number) {
+  const current=f.rows.find(row=>row.focused), listing=gListing(current);
+  return <View testID="cinema-home-focus" style={{gap:8}}>
+    <View style={{flexDirection:"row",height:24,alignItems:"center",gap:10,overflow:"hidden"}}>
+      {gLine(listing.live?"LIVE":"ON THE GUIDE",13,"#68EFCB")}
+      <View style={{flex:1,minWidth:0}}>{gLine(listing.title ? current?.channel||f.channel : "",15,gText)}</View><View>{gLine(listing.timeSpan,14,gMuted)}</View>
+    </View>
+    <Text style={{color:gText,height:size>26?60:36,fontSize:size,fontWeight:"800",numberOfLines:1,textOverflow:"ellipsis"}}>{listing.title||current?.channel||f.channel||f.groups.label}</Text>
+  </View>;
+}
+function gFocus(f: Guide) {
+  const row = f.rows.find(r=>r.focused), listing = gListing(row);
+  return row ? gJoin([row.channel,listing.live?"LIVE":"",listing.title,listing.timeSpan]) : "";
+}
+const gFocusText = (text: string) => <Text testID="cinema-focus"
+  style={{height:20,flexShrink:0,fontSize:15,color:gText,numberOfLines:1,textOverflow:"ellipsis"}}>{text}</Text>;
 
 type GuideRead = () => Guide;
 type GuideStamp = { key: number; frame: Guide };
@@ -269,8 +329,7 @@ const hitArea = {position:"absolute",left:0,right:0,top:0,bottom:0} as const;
 const pillArea = {...hitArea,borderRadius:22} as const;
 
 function mountedBand(item: () => Place, index: () => number, wide: boolean, height: () => number,
-                     cursor: () => string, keys: () => boolean, follow: () => boolean,
-                     vertical: "end" | "nearest", logo?: MountedLogo) {
+                     cursor: () => string, keys: () => boolean, follow: () => boolean, logo?: MountedLogo) {
   const row = (): Guide["rows"][number] | undefined => item().row;
   const focused = computed(() => !!row()?.focused);
   const channel = computed(() => row()?.channel ?? "");
@@ -288,7 +347,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
     // Preserve native scroll until keyboard focus resumes, even on the same row.
     if (!focused() || !follow()) return;
     // Match a fresh guide by clamping to the origin until the focused band reaches the bottom.
-    node?.reveal({horizontal:"nearest",vertical,animated:false});
+    node?.reveal({horizontal:"nearest",vertical:"end",animated:false});
   };
   // Horizontal navigation changes the guide cursor without changing the focused channel.
   effect(() => { if (focused()) cursor(); reveal(); });
@@ -301,7 +360,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
     const role = select ? "button" : undefined;
     const name = gJoin([title,program.title,program.timeSpan,item.playing?"Playing":""]);
     return <View accessible role={role} accessibilityLabel={name}
-      onPress={select} onLongPress={menu} onContextMenu={menu}
+      onPress={unlessPanned(select)} onLongPress={unlessPanned(menu)} onContextMenu={menu}
       style={hitArea}/>;
   };
   const menu = (offer: Place) => {
@@ -309,7 +368,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
     if (!item.menu) return null;
     const title = ((item as {favorite?:boolean}).favorite ? "★ " : "") + item.channel;
     const id = "cinema-guide-"+offer.index+"-menu";
-    const run = item.menu;
+    const run = unlessPanned(item.menu);
     return <View testID={id} accessible role="button"
       accessibilityLabel={"Options for "+title} accessibilityState={{disabled:false,selected:false}}
       onPress={run} style={pillArea}/>;
@@ -410,7 +469,11 @@ const RUNWAY = 50;
 const MIDDLE = 4;
 const WINDOW = 9;
 
-function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef | null, above: boolean) {
+// How far a finger had scrolled past the first of these rows. A menu draws the
+// guide anew, twice, and the rows must not jump behind it.
+type Spot = { at?: (f: Guide) => number };
+
+function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef | null, spot?: Spot) {
   let y = 0, view = 0, top = 0, way = 0, before = 0;
   let held = new Map<string, number>();
   let spent: Guide | undefined;
@@ -438,10 +501,14 @@ function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef |
   cleanup(() => { if (landing !== undefined) cancelAnimationFrame(landing); });
   const first = untracked(read);
   exact = atStart(first);
-  before = above && !atStart(first) ? RUNWAY : 0;
+  before = !atStart(first) ? RUNWAY : 0;
   held = names(first);
-  const start = {y: before * untracked(pitch)};
+  const start = {y: before * untracked(pitch) + untracked(() => spot?.at?.(first) ?? 0)};
   y = start.y;
+  if (spot) spot.at = f => {
+    const [name] = names(f).keys();
+    return !isTouch() || f.keys || name === undefined || held.get(name) !== 0 ? 0 : Math.max(0,y - before * pitch());
+  };
   const runway = signal(before);
   effect(() => {
     const f = read(), next = names(f);
@@ -452,18 +519,18 @@ function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef |
     if (Number.isNaN(to)) {
       // Another list, or a jump. Show it from its place.
       exact = atStart(f);
-      to = above && !exact ? RUNWAY : 0;
+      to = !exact ? RUNWAY : 0;
       way = 0;
       before = to;
       runway.set(to);
-      if (above) go(to * pitch());
+      go(to * pitch());
       return;
     }
     let moved = 0;
-    if (above && atStart(f)) {
+    if (atStart(f)) {
       moved = -to;
       exact = true;
-    } else if (above ? !exact && to < 1 : to < 0) moved = above ? RUNWAY : -to;
+    } else if (!exact && to < 1) moved = RUNWAY;
     before = to + moved;
     runway.set(before);
     if (moved) go(y + moved * pitch());
@@ -473,7 +540,6 @@ function touchRows(read: GuideRead, pitch: () => number, page: () => ScrollRef |
     const f = untracked(read), at = place(f);
     if (!isTouch() || !way || !view || at < 0 || f === spent || f.keys || f.covered || behindDrawer(f)) return;
     let steps = Math.floor((y + view / 2 - top) / untracked(pitch)) - before - at;
-    if (!above && way < 0) steps = Math.max(steps, -before - Math.max(0,at - MIDDLE));
     steps = Math.max(-WINDOW,Math.min(WINDOW,steps));
     if (steps * way <= 0) return;
     spent = f;
@@ -525,7 +591,7 @@ function timeDrag(read: GuideRead, half: () => number) {
 }
 
 function guideRows(read: GuideRead, stamps: () => readonly GuideStamp[], wide: boolean,
-                   height: () => number, page: () => ScrollRef | null, timelinePage: boolean) {
+                   height: () => number, page: () => ScrollRef | null, spot?: Spot) {
   // Optional host renderer, one per lease. Older hosts draw a logo per projection.
   const hook: unknown = untracked(() => (read() as {mountedLogo?: unknown}).mountedLogo);
   const logo = typeof hook === "function" ? hook as MountedLogo : undefined;
@@ -538,35 +604,18 @@ function guideRows(read: GuideRead, stamps: () => readonly GuideStamp[], wide: b
     return frame.rows.map((row,index)=>({view:views[index]!,offer:key,index,row}));
   });
   const input = createGuideInput(read);
-  const touch = touchRows(read,()=>height()+8,page,timelinePage);
+  const touch = touchRows(read,()=>height()+8,page,spot);
   let axis = 0;
-  // Home opens on its artwork. Its rows come into view once something moves them.
-  const wheeled = signal(false);
-  const wheel = computed(() => {
-    const listener = input.wheel();
-    if (!listener || timelinePage) return listener;
-    return (e: WheelEvent) => {
-      const up = !e.modifiers.shift && e.delta.y < 0 && Math.abs(e.delta.y) >= Math.abs(e.delta.x);
-      if (up && !untracked(read).rowUp) {
-        wheeled.set(false);
-        page()?.scrollTo({y:0,animated:false});
-        return;
-      }
-      wheeled.set(true);
-      listener(e);
-    };
-  });
-  const follow = () => isTouch() ? keys() : timelinePage || keys() || wheeled();
-  const vertical = timelinePage ? "end" as const : "nearest" as const;
+  const follow = () => !isTouch() || keys();
   return {
     start: touch.start,
     onScroll: touch.onScroll,
     scrollable: input.scrollable,
     ruler: gRuler(read,wide,(points)=>{axis=points;}),
-    view: <View onLayout={(e)=>touch.onLayout(e.bounds.origin.y)} {...timeDrag(read,()=>axis*30/gSpan(wide))}
+    view: <View onLayout={(e)=>touch.onLayout(e.bounds.origin.y)} {...timeDrag(read,()=>axis*30/gSpan(wide))} {...panWatch()}
       style={{flexShrink:0,paddingTop:touch.before(),paddingBottom:touch.after()}}>
-      <View testID="cinema-rows" onWheel={wheel()} style={{gap:8,flexShrink:0}}>
-        <Each of={places()} key={(p: Place)=>p.view}>{(p,index)=>mountedBand(p,index,wide,height,time,keys,follow,vertical,logo)}</Each>
+      <View testID="cinema-rows" onWheel={input.wheel()} style={{gap:8,flexShrink:0}}>
+        <Each of={places()} key={(p: Place)=>p.view}>{(p,index)=>mountedBand(p,index,wide,height,time,keys,follow,logo)}</Each>
         {gNowLine(time,wide)}
       </View>
     </View>,
@@ -586,17 +635,14 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
     return action.label || action.run ? current : noActions;
   });
   // Nine rows fill a tall page. Touch keeps one of them off it, to scroll to.
-  const base = wide ? 66 : 76;
+  const base = gRowHeight(wide);
   const height = computed(() => {
     const room = windowSize().height - 210;
     return Math.round(isTouch() ? Math.max(base,room/8-8) : Math.max(base,Math.min(110,room/9-8)));
   });
   let page: ScrollRef | null = null;
-  const rows = guideRows(read,stamps,wide,height,()=>page,true);
-  const focus = computed(() => {
-    const f = read(), row = f.rows.find(r=>r.focused), listing = gListing(row);
-    return row ? gJoin([row.channel,listing.live?"LIVE":"",listing.title,listing.timeSpan]) : "";
-  });
+  const rows = guideRows(read,stamps,wide,height,()=>page);
+  const focus = computed(() => gFocus(read()));
   const home = (f: Guide): Pill[] => {
     const route = (f as Routed).pageRoute, run = f.toggleLayout && (route ?? f.toggleLayout);
     return [{...chromePill("cinema-home-open","Home",run && (()=>{
@@ -619,7 +665,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
           {chromeList(stamps,keys,f=>chromeTools(f))}
         </Scroll>
       </View>
-      <Text testID="cinema-focus" style={{height:20,flexShrink:0,fontSize:15,color:gText,numberOfLines:1,textOverflow:"ellipsis"}}>{focus()}</Text>
+      {gFocusLine() ? gFocusText(focus()) : null}
       {rows.ruler}
       <Scroll ref={(v)=>{page=v}} testID="cinema-channel-scroll" onScroll={rows.onScroll} contentOffset={rows.start}
         scrollable={rows.scrollable()}
@@ -680,13 +726,17 @@ export function mountedGuide(live: GuideRead) {
     const f = read();
     return !f.compact && !f.covered && f.toggleLayout ? "home/" + f.columnsWidth : "";
   });
+  const spot: Spot = {};
   return <View accessibilityElementsHidden={behind()} style={{flex:1,minHeight:0}}>
     {() => {
-      if (timeline()) return mountedTimeline(read,wide());
-      if (!home()) return renderGuide(read());
+      if (timeline()) {
+        spot.at = undefined;
+        return mountedTimeline(read,wide());
+      }
+      if (!home()) return renderGuide(read(),spot);
       const w = wide();
       windowSize();
-      return untracked(()=>mountedHome(read,w));
+      return untracked(()=>mountedHome(read,w,spot));
     }}
   </View>;
 }
@@ -706,74 +756,73 @@ function routeButton(read: () => Guide, offer: (f: Guide) => Command | undefined
   </Each>;
 }
 
-function mountedHome(read: GuideRead, wide: boolean) {
+function mountedHome(read: GuideRead, wide: boolean, spot: Spot) {
   const first = untracked(read);
-  const height = windowSize().height;
-  const heroHeight = wide?Math.max(260,Math.min(380,height*0.32)):214;
-  const shelfHeight = height>=640?(wide?156:140):0;
+  const {hero, shelf, detail} = homeFrame(wide);
   let page: ScrollRef|null = null;
-  let buttons: ScrollRef|null = null;
   let serial = 0;
   const stamps = computed(() => [{key: ++serial, frame: read()}]);
-  // A finger that goes up past the first row shown returns to the top of Home.
-  const rows = guideRows(read,stamps,wide,()=>wide?66:76,()=>page,false);
+  const rows = guideRows(read,stamps,wide,()=>gRowHeight(wide),()=>page,spot);
   const part = (draw: (f: Guide, current: Guide["rows"][number]|undefined) => any) => () => {
     const f = read();
     return draw(f, f.rows.find(row=>row.focused));
   };
+  const actions = [
+    part((f,current)=>[
+      f.preview.playing && f.preview.open?gPill("cinema-guide-preview","Return to player",f.preview.open,{selected:f.preview.focused}):null,
+      current?.select?gPill("cinema-home-play",current.live?"Watch live":"Open",unlessPanned(current.select),{selected:!f.preview.focused}):null,
+    ]),
+    routeButton(read,f=>f.toggleLayout,(run,keys)=>gPill("cinema-home-guide","TV Guide",run,undefined,"TV Guide",keys)),
+    part((_,current)=>gStep("cinema-home-options","Options",unlessPanned(current?.menu))),
+  ];
   return <View testID="cinema-guide" style={{flex:1,minHeight:0,backgroundColor:gInk}}>
     {part(f=>gNavigation(f,wide,()=>{
-      page?.scrollTo({y:0,animated:false});
       if(f.columnsOpen) f.closeColumns?.();
       else f.now.run?.();
     }))}
-    <Scroll ref={(node)=>{page=node}} testID="cinema-home-scroll" onScroll={rows.onScroll}
-      style={{flex:1,minHeight:0,marginLeft:first.columnsWidth}}
-      contentStyle={{paddingHorizontal:wide?24:10,paddingTop:10,paddingBottom:32,gap:8}}>
-      <View testID="cinema-live-home"
-        style={{height:heroHeight,flexShrink:0,overflow:"hidden",
+    <View style={{flex:1,minHeight:0,marginLeft:first.columnsWidth,paddingHorizontal:wide?24:10,paddingTop:10,gap:8}}>
+      {hero ? <View testID="cinema-live-home" {...panWatch()}
+        style={{height:hero,flexShrink:0,overflow:"hidden",
           borderRadius:18,paddingHorizontal:wide?32:14,gap:8,justifyContent:"center"}}>
-        {part((f,current)=>{ const listing=gListing(current); return [
+        {part(f=>[
           mBackdrop(4),
-          <View testID="cinema-home-focus" style={{gap:8}}><View style={{flexDirection:"row",height:24,alignItems:"center",gap:10,overflow:"hidden"}}>
-          {gLine(listing.live?"LIVE":"ON THE GUIDE",13,"#68EFCB")}
-          <View style={{flex:1,minWidth:0}}>{gLine(listing.title ? current?.channel||f.channel : "",15,gText)}</View><View>{gLine(listing.timeSpan,14,gMuted)}</View>
-        </View>
-        <Text style={{color:gText,height:wide?60:36,fontSize:wide?44:26,fontWeight:"800",numberOfLines:1,textOverflow:"ellipsis"}}>{listing.title||current?.channel||f.channel||f.groups.label}</Text></View>,
-          <Text style={{color:"#D7E1E9",maxWidth:680,height:42,lineHeight:21,fontSize:15,numberOfLines:2,textOverflow:"ellipsis"}}>{listing.title && f.description || " "}</Text>,
-        ]; })}
+          gHeadline(f,wide&&detail?44:26),
+          detail?gAbout(f):null,
+        ])}
         <View style={{height:46}}>
-          <Scroll ref={(node)=>{buttons=node}} horizontal style={{height:46}} contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
-            {part((f,current)=>[
-              f.preview.playing && f.preview.open?gPill("cinema-guide-preview","Return to player",f.preview.open,{selected:f.preview.focused}):null,
-              current?.select?gPill("cinema-home-play",current.live?"Watch live":"Open",current.select,{selected:!f.preview.focused}):null,
-            ])}
-            {routeButton(read,f=>f.toggleLayout,(run,keys)=>gPill("cinema-home-guide","TV Guide",run,undefined,"TV Guide",keys))}
-            {part((_,current)=>gStep("cinema-home-options","Options",current?.menu))}
-          </Scroll>
+          <Scroll horizontal style={{height:46}} contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>{actions}</Scroll>
         </View>
-      </View>
-      {shelfHeight>0 ? <View style={{height:shelfHeight,flexShrink:0,gap:8,paddingTop:6}}>
+      </View> : gFocusLine() ? part(f=>gFocusText(gFocus(f))) : null}
+      {shelf ? <View {...panWatch()} style={{height:shelf,flexShrink:0,gap:8,paddingTop:6}}>
         {part(f=>gLine(gJoin([f.groups.label,f.time]),17,gText))}
         {gShelf(first,wide,read)}
       </View> : null}
-      {part(f=>gTools(f))}
+      {hero ? gStrip(part(f=>gToolPills(f))) : gStrip(...actions,part(f=>gToolPills(f)))}
       {rows.ruler}
-      {rows.view}
-      {part(f=>f.emptyMessage ? (
-        <Text style={{ color: gText, fontSize: 17, paddingVertical: 14 }}>{f.emptyMessage}</Text>
-      ) : null)}
-      <View style={{ flexDirection: "row" }}>
-        {part(f=>gControl("cinema-guide-empty-action", f.emptyAction, "Action"))}
-      </View>
-    </Scroll>
+      <Scroll ref={(node)=>{page=node}} testID="cinema-home-scroll" onScroll={rows.onScroll} contentOffset={rows.start}
+        scrollable={rows.scrollable()} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
+        {rows.view}
+        {part(f=>gEmpty(f))}
+      </Scroll>
+    </View>
   </View>;
 }
 
-function renderGuide(f: Guide) {
+function gAbout(f: Guide) {
+  const {title} = gListing(f.rows.find(row=>row.focused));
+  return <Text style={{color:"#D7E1E9",maxWidth:680,height:42,lineHeight:21,fontSize:15,numberOfLines:2,textOverflow:"ellipsis"}}>{title && f.description || " "}</Text>;
+}
+function gEmpty(f: Guide) {
+  return [
+    f.emptyMessage ? <Text style={{ color: gText, fontSize: 17, paddingVertical: 14 }}>{f.emptyMessage}</Text> : null,
+    <View style={{ flexDirection: "row" }}>{gControl("cinema-guide-empty-action", f.emptyAction, "Action")}</View>,
+  ];
+}
+
+// One whole frame: under a menu, and for a host that mounts no guide.
+function renderGuide(f: Guide, spot?: Spot) {
   const { preview }=f;
   const current=f.rows.find(row=>row.focused);
-  const listing=gListing(current);
   const width=windowSize().width-f.columnsWidth;
   const wide=width>=720 && windowSize().height>=480;
   let page:ScrollRef|null=null;
@@ -783,55 +832,46 @@ function renderGuide(f: Guide) {
     else if(f.columnsOpen) f.closeColumns?.();
     else f.now.run?.();
   };
-  const heroHeight=wide?Math.max(260,Math.min(380,windowSize().height*0.32)):214;
-  const shelfHeight=windowSize().height>=640?(wide?156:140):0;
-  const playing=preview.playing;
-  const canOpen=playing && preview.open;
+  const {hero, shelf, detail}=f.compact?{hero:0,shelf:0,detail:false}:homeFrame(wide);
+  const actions=f.compact||f.covered?[]:[
+    preview.playing && preview.open?gPill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}):null,
+    current?.select?gPill("cinema-home-play",current.live?"Watch live":"Open",unlessPanned(current.select),{selected:!preview.focused}):null,
+    gStep("cinema-home-guide","TV Guide",f.toggleLayout),
+    gStep("cinema-home-options","Options",unlessPanned(current?.menu)),
+  ];
   return <View testID="cinema-guide" style={{flex:1,minHeight:0,backgroundColor:gInk}}>
     {gNavigation(f,wide,home)}
-    <Scroll ref={(node)=>{page=node}} style={{flex:1,minHeight:0,marginLeft:f.columnsWidth}}
-      contentStyle={{paddingHorizontal:wide?24:10,paddingTop:10,paddingBottom:32,gap:8}}>
+    <View style={{flex:1,minHeight:0,marginLeft:f.columnsWidth,paddingHorizontal:wide?24:10,paddingTop:10,gap:8}}>
       {/* Keep the guide rows in place under a menu without drawing covered metadata or controls. */}
-      {!f.compact && f.covered ? (
-        <View accessible={false} style={{height:heroHeight+(shelfHeight?shelfHeight+8:0),
+      {hero && f.covered ? (
+        <View accessible={false} style={{height:hero+(shelf?shelf+8:0),
           flexShrink:0,overflow:"hidden",borderRadius:18,pointerEvents:"none"}}>
           {mBackdrop(4)}
         </View>
       ) : null}
-      {!f.compact && !f.covered ? <View testID="cinema-live-home"
-        style={{height:heroHeight,flexShrink:0,overflow:"hidden",
+      {hero && !f.covered ? <View testID="cinema-live-home" {...panWatch()}
+        style={{height:hero,flexShrink:0,overflow:"hidden",
           borderRadius:18,paddingHorizontal:wide?32:14,gap:8,justifyContent:"center"}}>
         {mBackdrop(4)}
-        <View testID="cinema-home-focus" style={{gap:8}}><View style={{flexDirection:"row",height:24,alignItems:"center",gap:10,overflow:"hidden"}}>
-          {gLine(listing.live?"LIVE":"ON THE GUIDE",13,"#68EFCB")}
-          <View style={{flex:1,minWidth:0}}>{gLine(listing.title ? current?.channel||f.channel : "",15,gText)}</View><View>{gLine(listing.timeSpan,14,gMuted)}</View>
-        </View>
-        <Text style={{color:gText,height:wide?60:36,fontSize:wide?44:26,fontWeight:"800",numberOfLines:1,textOverflow:"ellipsis"}}>{listing.title||current?.channel||f.channel||f.groups.label}</Text>
-        </View><Text style={{color:"#D7E1E9",maxWidth:680,height:42,lineHeight:21,fontSize:15,numberOfLines:2,textOverflow:"ellipsis"}}>{listing.title && f.description || " "}</Text>
+        {gHeadline(f,wide&&detail?44:26)}
+        {detail?gAbout(f):null}
         <View style={{height:46}}>
-          <Scroll horizontal style={{height:46}} contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
-            {canOpen?gPill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}):null}
-            {current?.select?gPill("cinema-home-play",current.live?"Watch live":"Open",current.select,{selected:!preview.focused}):null}
-            {gStep("cinema-home-guide","TV Guide",f.toggleLayout)}
-            {gStep("cinema-home-options","Options",current?.menu)}
-          </Scroll>
+          <Scroll horizontal style={{height:46}} contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>{actions}</Scroll>
         </View>
       </View>:null}
-      {!f.compact && !f.covered && shelfHeight>0 ?
-        <View style={{height:shelfHeight,flexShrink:0,gap:8,paddingTop:6}}>
+      {shelf && !f.covered ?
+        <View {...panWatch()} style={{height:shelf,flexShrink:0,gap:8,paddingTop:6}}>
           {gLine(gJoin([f.groups.label,f.time]),17,gText)}{gShelf(f,wide)}
         </View>:null}
-      {gTools(f)}
+      {!hero && gFocusLine() ? gFocusText(f.covered?"":gFocus(f)) : null}
+      {hero ? gStrip(gToolPills(f)) : gStrip(...actions,gToolPills(f))}
       {gRuler(()=>f,wide)}
-      {gBands(f,wide)}
-        {f.emptyMessage ? (
-          <Text style={{ color: gText, fontSize: 17, paddingVertical: 14 }}>{f.emptyMessage}</Text>
-        ) : null}
-        <View style={{ flexDirection: "row" }}>
-          {gControl("cinema-guide-empty-action", f.emptyAction, "Action")}
-        </View>
+      <Scroll ref={(node)=>{page=node}} contentOffset={{y:f.compact?0:untracked(()=>spot?.at?.(f) ?? 0)}} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
+        {gBands(f,wide)}
+        {gEmpty(f)}
       </Scroll>
-    </View>;
+    </View>
+  </View>;
 }
 
 const tones = ["#184959", "#4A365D", "#883E42", "#284574", "#255A50", "#87512B"];

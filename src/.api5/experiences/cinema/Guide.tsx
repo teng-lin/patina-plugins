@@ -14,6 +14,8 @@ function Host() {
   const cursor = signal(OPENED);
   const home = signal(false);
   const keys = signal(false);
+  const late = signal(false);
+  const covered = signal(false);
   const log = signal<readonly string[]>([]);
   let frames = 0;
   const control = { label: "", focused: false, selected: false, destructive: false };
@@ -46,7 +48,7 @@ function Host() {
       kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys(), time: clock(minute),
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
       description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: control,
-      now: control, state: "ready", covered: false, columnsOpen: false, columnsWidth: 0,
+      now: { ...control, label: "Now", run: did("now", () => {}) }, state: "ready", covered: covered(), columnsOpen: false, columnsWidth: 0,
       preview: { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
       toggleLayout: did("page", () => home.set(!home())),
       rowUp: at ? move(-1) : undefined, rowDown: at < COUNT - 1 ? move(1) : undefined,
@@ -57,15 +59,18 @@ function Host() {
   });
   const press: Record<string, () => void> = {
     keys: () => keys.set(true), down: () => read().rowDown?.(), up: () => read().rowUp?.(),
-    later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
+    wheel: () => read().wheelRows?.(1), later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
+    late: () => late.set(!late()), cover: () => covered.set(!covered()),
   };
   return <View style={{ flex: 1 }}>
-    <View style={{ flexDirection: "row", height: 20 }}>
-      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 40 }} onPress={run} />)}
+    {/* One point tall, so the guide has the window it believes it has. */}
+    <View style={{ flexDirection: "row", height: 1 }}>
+      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 20 }} onPress={run} />)}
       <Text testID="place">{"at " + place()}</Text>
       <Text testID="log">{"log:" + log().join("|")}</Text>
     </View>
-    {mountedGuide(read)}
+    {/* "late" presses come after the finger is gone, as Android's do: no touch begins with them. */}
+    <View style={{ flex: 1 }} onTouchStartCapture={late() ? (e) => e.stopPropagation() : undefined}>{mountedGuide(read)}</View>
   </View>;
 }
 mount(Host);
