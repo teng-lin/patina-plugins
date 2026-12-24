@@ -28,9 +28,15 @@ def verify(kit, name, output):
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp)
         shutil.copyfile(source / "Plugin.tsx", project / "Plugin.tsx")
+        shutil.copytree(kit / "patina-sdk", project / "patina-sdk", symlinks=True)
+        if tests != source:
+            shutil.copyfile(tests / "Timeline.tsx", project / "App.tsx")
+            timeline = (tests / "Timeline.test.tsx").read_text().replace("DESIGN", name)
+            (project / "App.test.tsx").write_text(timeline)
+            subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
+                            project / "timeline-view"], check=True)
         for file in ("App.tsx", "App.test.tsx"):
             shutil.copyfile(tests / file, project / file)
-        shutil.copytree(kit / "patina-sdk", project / "patina-sdk", symlinks=True)
         subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name, output],
                        check=True)
 
