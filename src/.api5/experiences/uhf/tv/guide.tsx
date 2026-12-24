@@ -5,6 +5,7 @@ import { recycledKeys } from "patina-sdk";
 import type { Guide } from "patina-sdk";
 import { type LiveGuide, type GuideItem, type Airings, onChannelName } from "../../../shared/guide";
 import { airScale, gHash } from "../data";
+import { sinceGuideTime } from "../clock";
 import { aroundPicture, readSlot } from "../picture";
 import { gInk, gText, gMuted, tones, mFill } from "../theme";
 import { type Place, rowTarget, tileLogo, type MountedLogo } from "../timeline";
@@ -122,7 +123,11 @@ export function tvGuide(read: LiveGuide) {
   const time = computed(() => read().time || "");
   const scale = computed(() => airScale(time(), true));
   const current = computed(() => read().rows.find((row) => row.focused));
-  const live = computed(() => !!airProgress(current()));
+  // The line marks the real minute, not the focused programme's.
+  const now = computed(() => {
+    const at = scale().lead + (airProgress(current()) ? 0 : sinceGuideTime(time()) ?? NaN);
+    return at >= 0 && at < 90 ? at : undefined;
+  });
   const menu = computed(() => tvMenu(read()) || pictured());
   const named = computed(() => onChannelName(read()) && !menu());
   const lead = computed(() => tvLead(read().rows));
@@ -160,8 +165,8 @@ export function tvGuide(read: LiveGuide) {
       <View style={{ position: "absolute", left: 0, top: -lead() * tvPitch, width: tvRight - tvGuideLeft }}>
         <Each of={places()} key={(p: Place) => p.view}>{(p) => tvRow(p, time, named, menu, logo)}</Each>
       </View>
-      {() => live() ? <View testID="uhf-now-line" style={{ position: "absolute", top: 0, bottom: 0, width: 2, pointerEvents: "none",
-        left: tvStation + 4 + at(scale().lead), backgroundColor: tvRed }} /> : null}
+      {() => now() !== undefined ? <View testID="uhf-now-line" style={{ position: "absolute", top: 0, bottom: 0, width: 2, pointerEvents: "none",
+        left: tvStation + 4 + at(now() ?? 0), backgroundColor: tvRed }} /> : null}
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 540 - tvRowsTop - tvRowsShown * tvPitch, pointerEvents: "none",
         backgroundImage: "linear-gradient(to bottom, #06050866 0%, #060508F2 100%)" }} />
     </View>

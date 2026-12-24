@@ -3,6 +3,7 @@
 // tests cover which key does what.
 import { expect, open, test } from "nsh/test";
 import { tvFocusMap, tvMove, type TvFacts, type TvKey, type TvPlace } from "./focus";
+import { sinceGuideTime } from "../clock";
 
 type App = Awaited<ReturnType<typeof open>>;
 const start = async (...scenes: string[]) => {
@@ -154,4 +155,11 @@ test("an earlier programme is a stop only while it can still be played", () => {
   const facts = { airing: "live", playing: false, later: true, before: true, after: true, above: true, below: true, seasons: false, episodes: false } as const;
   expect(tvMove("guide", "programme", "left", { ...facts, earlier: true })?.time).toBe(-1);
   expect(tvMove("guide", "programme", "left", { ...facts, earlier: false })?.to).toBe("name");
+});
+
+test("the red line marks the real minute, not the focused programme", () => {
+  const now = new Date(2030, 0, 5, 22, 46);
+  expect([sinceGuideTime("10:46 PM", now), sinceGuideTime("22:55", now), sinceGuideTime("9:55 PM", now)].join()).toBe("0,-9,51");
+  // The host names another day in front of the time.
+  expect(sinceGuideTime("Sun 6 · 10:46 PM", now) === undefined && sinceGuideTime("", now) === undefined).toBe(true);
 });

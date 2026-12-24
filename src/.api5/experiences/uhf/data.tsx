@@ -2,6 +2,7 @@ import { computed, View, windowSize, Text } from "nsh";
 import type { Guide } from "patina-sdk";
 import { type GuideItem, gJoin, gListing } from "../../shared/guide";
 import { gText, gMuted } from "./theme";
+import { clockMinutes } from "./clock";
 
 export function gHash(text: string) {
   let hash = 7;
@@ -31,16 +32,6 @@ export function gSummary(read: () => Guide, wide: boolean, beside: boolean) {
       </Text>
     </View>
   );
-}
-
-// Minutes since midnight. Across a date boundary the host prefixes the time.
-export function clockMinutes(label: string) {
-  const match = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(label.slice(label.lastIndexOf("·") + 1).trim());
-  if (!match) return;
-  const hour = Number(match[1]), minute = Number(match[2]);
-  const period = match[3]?.toLowerCase();
-  if (minute > 59 || (period ? hour < 1 || hour > 12 : hour > 23)) return;
-  return minute + 60 * (period ? hour % 12 + (period === "pm" ? 12 : 0) : hour);
 }
 
 // One scale for the ruler, the cells and the lines. Offsets count from the
