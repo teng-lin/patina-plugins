@@ -200,7 +200,7 @@ test("a pan that Android ends with a press neither tunes nor opens a menu", asyn
   // The harness cancels a pressed row that pans. Android does not, so its press
   // and long press are sent here on their own, after the finger has panned.
   for (const page of ["guide", "home"]) {
-    const app = await open("./App.tsx", { width: 390, height: 720, platform: "android", clock: { time } });
+    const app = await open("./App.tsx", { width: 390, height: 844, platform: "android", clock: { time } });
     if (page === "home") await app.press("id:do-home");
     const row = "id:cinema-guide-1 >> role:button", pill = "id:cinema-guide-1-menu";
     const before = log(app);
@@ -211,10 +211,62 @@ test("a pan that Android ends with a press neither tunes nor opens a menu", asyn
     await app.press(pill);
     await app.press("id:do-late");
     expect(log(app)).toBe(before);
+    // Home's cards and buttons stand in no vertical scroll that would take the finger.
+    if (page === "home") for (const at of ["cinema-channel-1", "cinema-home-play", "cinema-home-options"]) {
+      await app.drag("id:" + at, { x: 2, y: -40 });
+      await app.press("id:do-late");
+      await app.press("id:" + at);
+      await app.longPress("id:" + at);
+      await app.press("id:do-late");
+      expect(log(app)).toBe(before);
+    }
     // The next finger is a choice again.
     await app.press(row);
     expect(log(app).slice(before.length).replace("|", "")).toBe("TUNE 1");
     await app.longPress(row);
     expect(log(app)).toContain("menu 1");
+  }
+});
+
+test("a pan on the landscape phone's buttons is no choice", async () => {
+  const app = await open("./App.tsx", { width: 844, height: 390, platform: "android", clock: { time } });
+  await app.press("id:do-home");
+  await app.drag("id:cinema-home-play", { x: 2, y: -30 });
+  await app.press("id:do-late");
+  await app.press("id:cinema-home-play");
+  await app.press("id:cinema-home-options");
+  await app.press("id:do-late");
+  expect(log(app)).toBe("");
+  await app.press("id:cinema-home-play");
+  expect(log(app)).toBe("TUNE 0");
+});
+
+test("Home's button leaves the rows at their station", async () => {
+  const app = await open("./App.tsx", { width: 390, height: 844, platform: "ios", clock: { time } });
+  await app.press("id:do-end");
+  await app.press("id:do-home");
+  const station = place(app);
+  await app.press("role:button[Home]");
+  await app.wait(100);
+  expect(log(app)).toBe("now");
+  expect(place(app)).toBe(station);
+});
+
+test("rows stay where they are when a menu opens and closes", async () => {
+  for (const platform of ["linux", "ios"] as const) {
+    const app = await open("./App.tsx", platform === "ios"
+      ? { width: 390, height: 844, platform, clock: { time } } : { width: 1280, height: 720, platform, clock: { time } });
+    await app.press("id:do-home");
+    if (platform === "ios") for (let i = 0; i < 5; i++) await app.drag("id:cinema-home-scroll", { y: -100 });
+    else for (let i = 0; i < 8; i++) await app.press("id:do-wheel");
+    const station = place(app), y = () => Math.round(app.layout("id:guide-row >> text:Station " + station)!.y);
+    const before = y(), ruler = box(app, "cinema-ruler").y;
+    for (let i = 0; i < 2; i++) {
+      await app.press("id:do-cover");
+      near(y(), before);
+      near(box(app, "cinema-ruler").y, ruler);
+    }
+    expect(place(app)).toBe(station);
+    silent(app);
   }
 });
