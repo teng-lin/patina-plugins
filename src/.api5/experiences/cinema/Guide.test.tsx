@@ -406,121 +406,174 @@ test("the menu lights only the section the keys are on", async () => {
   silent(app);
 });
 
-// A television. The harness has no such idiom, so its host offers the remote's
-// keys here as the player does there.
-const television = async (page: string, playing = true) => {
+// A television. The harness has no such idiom, so its host offers a remote here
+// as the player does there, by the same rules.
+const television = async (page: "guide" | "home", few = false) => {
   const app = await open("./App.tsx", { width: 960, height: 540, platform: "linux", clock: { time } });
   await app.press("id:do-tv");
-  if (playing) await app.press("id:do-play");
+  if (few) await app.press("id:do-few");
   if (page === "home") await app.press("id:do-home");
   return app;
 };
-const WHITE = /^#?FFFFFF(FF)?$/i;
-const key = (app: App, name: string) => app.press("id:do-k" + name);
-// Some buttons lie on a face that carries their fill.
-const FACES = ["home-open", "nav-0", "nav-1", "nav-2", "guide-groups", "guide-now", "guide-preview", "schedule-all",
-  "home-favorites", "guide-options", "guide-menu"].map((id) => "id:cinema-" + id + "-face");
-const corner = (b: { x: number; y: number }) => Math.round(b.x) + "," + Math.round(b.y);
-type Button = { at: string; box: NonNullable<ReturnType<App["layout"]>> };
-const buttons = (app: App): Button[] => Array.from({ length: app.count("role:button") }, (_, i) => {
-  const box = app.layout("role:button >> nth=" + i)!;
-  return { at: corner(box), box };
-});
-// Where the remote is, as a viewer sees it: the white buttons.
-const marked = (app: App) => [
-  ...Array.from({ length: app.count("role:button") }, (_, i) => "role:button >> nth=" + i), ...FACES,
-].filter((id) => app.count(id) && WHITE.test(String(app.viewStyle(id)?.backgroundColor))).map((id) => corner(app.layout(id)!));
-const onButtons = (app: App) => marked(app).length > 0;
+const MINT = /^#?68EFCB(FF)?$/i;
+const send = async (app: App, keys: string) => { for (const key of keys) await app.press("id:do-k" + key); };
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+// Everything that can be lit, by the names it is drawn under.
+const PLACES = [...range(9).flatMap((i) => ["cell-" + i, "name-" + i, "card-" + i]), ...range(8).map((i) => "menu-" + i),
+  "menu-home", "menu-guide", "empty", "groups", "guide", "options", "player"];
+const lit = (app: App) => PLACES.filter((id) => app.count("id:cinema-tv-" + id) &&
+  MINT.test(String(app.viewStyle("id:cinema-tv-" + id)?.backgroundColor))).join();
+const groupsOpen = (app: App) => log(app).split("|").at(-1) === "groups";
+const at = (app: App) => lit(app).replace(/-\d+$/, "") || "nothing";
 
-for (const page of ["guide", "home"]) for (const playing of [true, false]) {
-  test(`television ${page}${playing ? " with a player" : ""}: the arrows reach every button on the screen`, async () => {
-    const app = await television(page, playing);
-    const all = buttons(app), reached = new Set<string>();
+test("television: from now Left goes to the channel's name, the groups and the menu, and Right comes back", async () => {
+  const app = await television("guide");
+  expect(at(app)).toBe("cell");
+  await send(app, "l");
+  expect(at(app)).toBe("name");
+  await send(app, "r");
+  expect(at(app)).toBe("cell");
+  await send(app, "ll");
+  expect(groupsOpen(app)).toBe(true);
+  // The groups are the player's and carry their own mark.
+  expect(lit(app)).toBe("");
+  await send(app, "l");
+  expect(lit(app)).toBe("menu-guide");
+  await send(app, "r");
+  expect(lit(app)).toBe("");
+  await send(app, "r");
+  expect(at(app)).toBe("cell");
+  silent(app);
+});
+
+test("television: Left first goes back in time where something can be replayed", async () => {
+  const app = await television("guide");
+  await app.press("id:do-days");
+  await send(app, "l");
+  expect(log(app)).toBe("earlier");
+  expect(at(app)).toBe("cell");
+});
+
+test("television: Back goes to now, the groups, the menu and out", async () => {
+  const app = await television("guide");
+  await send(app, "rrr");
+  await send(app, "b");
+  expect(app.texts().includes("gone")).toBe(false);
+  expect(at(app)).toBe("cell");
+  await send(app, "bb");
+  expect(lit(app)).toBe("menu-guide");
+  expect(app.texts().includes("gone")).toBe(false);
+  await send(app, "udb");
+  expect(app.texts()).toContain("gone");
+});
+
+test("television: OK on a channel's name opens its options, and Up and Down change the channel there", async () => {
+  const app = await television("guide");
+  await send(app, "ldd");
+  expect([at(app), place(app)]).toEqual(["name", 2]);
+  await send(app, "o");
+  expect(log(app).split("|").at(-1)).toBe("menu 2");
+  await send(app, "u");
+  expect([at(app), place(app)]).toEqual(["name", 1]);
+  expect(/STALE/.test(log(app))).toBe(false);
+});
+
+test("television: a burst of keys beside the programmes moves by every one", async () => {
+  const app = await television("guide");
+  await send(app, "l");
+  await app.press("id:do-burst");
+  await app.wait(50);
+  expect(place(app)).toBe(20);
+  expect(/STALE/.test(log(app))).toBe(false);
+});
+
+for (const page of ["guide", "home"] as const) for (const few of [false, true]) {
+  test(`television ${page}${few ? " with few channels" : ""}: the arrows reach everything on the screen, and one place is lit`, async () => {
+    const app = await television(page, few);
+    // Play the first channel, so that the picture and its button are there.
+    await send(app, "o");
+    const seen = new Set<string>(), offered = new Set<string>();
+    const stations = () => app.texts().filter((t) => /^Station \d+$/.test(t));
     const look = () => {
-      const now = marked(app);
-      if (now.length > 1) throw new Error("focus in two places: " + now.join(" "));
-      now.forEach((at) => reached.add(at));
-      if (now.length) return;
-      // Among the rows, OK opens the station the keys are on.
-      const name = app.layout("id:cinema-rows >> text:Station " + place(app))!;
-      all.filter(({ box }) => box.width > 400 && box.y <= name.y && name.y < box.y + box.height)
-        .forEach(({ at }) => reached.add(at));
+      const now = lit(app);
+      if (now.includes(",")) throw new Error("lit twice: " + now);
+      if (!now && !groupsOpen(app) && !log(app).endsWith("groups|root")) throw new Error("nothing is lit after " + log(app));
+      // The list moves under the remote, so its places go by their channel.
+      if (now) seen.add(/^(cell|name|card)/.test(now) ? at(app) + " of Station " + place(app) : now);
+      PLACES.filter((id) => !/^(cell|name|card)/.test(id) && app.count("id:cinema-tv-" + id)).forEach((id) => offered.add(id));
     };
     look();
-    await key(app, "u");
-    for (let row = 0; row < 5; row++) {
-      for (const way of ["l", "r"]) for (let i = 0; i < 10; i++) { await key(app, way); look(); }
-      await key(app, "u");
-      look();
-    }
-    for (let i = 0; i < 6 && onButtons(app); i++) await key(app, "d");
-    expect(onButtons(app)).toBe(false);
-    expect(place(app)).toBe(0);
-    // Down goes on through the rows from where the remote left them.
-    for (let i = 0; i < 4; i++) { look(); await key(app, "d"); }
-    const window = box(app, "cinema-rows"), page_ = app.layout("id:cinema-channel-scroll") ?? box(app, "cinema-home-scroll");
-    const missed = all.filter(({ at, box: b }) => !reached.has(at) && b.x < 960 &&
-      !(b.width > 400 && b.y >= window.y - 1 && b.y + b.height > page_.y + 4 * b.height));
-    if (missed.length) throw new Error("no arrow reaches the button at " + missed.map(({ at }) => at).join(" and "));
-    silent(app);
+    const kinds = page === "guide" ? ["cell", "name"] : ["card"];
+    // A host without a filter sends the channels in order from the first.
+    new Set(stations()).forEach((name) => kinds.forEach((kind) =>
+      offered.add(kind + " of Station " + (few ? (Number(name.slice(8)) - 5) / 10 : name.slice(8)))));
+    const tour = page === "guide"
+      ? ["d".repeat(9), "l", "u".repeat(9), "d".repeat(9), "l", "l", "u".repeat(8), "d".repeat(8), "rr"]
+      : ["r".repeat(9), "l".repeat(10), "u".repeat(8), "d".repeat(8), "r", "u", "r".repeat(5), "l".repeat(4), "d"];
+    for (const part of tour) for (const key of part) { await send(app, key); look(); }
+    const missed = [...offered].filter((id) => !seen.has(id));
+    if (missed.length) throw new Error("no arrow reaches " + missed.join(", "));
+    // What a mouse could press is a place of the remote's, and nothing else is drawn.
+    const buttons = range(app.count("role:button")).map((i) => app.layout("role:button >> nth=" + i)!).filter((b) => b.y > 1);
+    const places = PLACES.filter((id) => app.count("id:cinema-tv-" + id)).map((id) => box(app, "cinema-tv-" + id));
+    const stray = buttons.filter((b) => b.height > 1 && !places.some((p) => Math.abs(p.x - b.x) < 2 && Math.abs(p.y - b.y) < 2));
+    if (stray.length) throw new Error("a button that is no place of the remote's at " + stray.map((b) => Math.round(b.x) + "," + Math.round(b.y)).join(" "));
+    expect(/STALE/.test(log(app))).toBe(false);
   });
 }
 
-test("television: Left then Right, and Up then Down, return to the button they left", async () => {
-  for (const page of ["guide", "home"]) {
+test("television: what is lit stays inside the safe area", async () => {
+  for (const page of ["guide", "home"] as const) {
     const app = await television(page);
-    await key(app, "u");
-    expect(marked(app).length).toBe(1);
-    let moves = 0;
-    for (const [out, back] of [["r", "l"], ["r", "l"], ["u", "d"], ["l", "r"]] as const) {
-      const before = marked(app).join();
-      await key(app, out);
-      const moved = marked(app).join();
-      if (moved === before) continue;
-      moves++;
-      await key(app, back);
-      expect(marked(app).join()).toBe(before);
-      await key(app, out);
-    }
-    expect(moves >= 3).toBe(true);
+    const inside = () => {
+      const now = lit(app);
+      if (!now) return;
+      const b = box(app, "cinema-tv-" + now);
+      // A programme may run on past the right edge. Its text starts inside.
+      if (b.x < 47 || b.y < 26 || b.y + b.height > 514 || (!now.startsWith("cell") && b.x + b.width > 913))
+        throw new Error(`${now} is outside: ${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.width)}x${Math.round(b.height)}`);
+    };
+    for (const key of page === "guide" ? "dddddddddddduuulddllddddd" : "rrrrrrrrllllllllluuuddddd") { await send(app, key); inside(); }
   }
 });
 
-test("television: OK does what the button says, and the lineup's buttons lead back to the rows", async () => {
-  const app = await television("guide");
-  await key(app, "u");
-  await key(app, "o");
-  expect(log(app)).toBe("groups");
-  expect(onButtons(app)).toBe(true);
-  for (const name of ["now", "player", "all"]) {
-    await key(app, "r");
-    await key(app, "o");
-    await app.wait(20);
-    expect(log(app)).toContain(name);
-    // The remote comes back to the button it used.
-    if (!onButtons(app)) await key(app, "u");
-    expect(onButtons(app)).toBe(true);
-  }
-  expect(log(app).split("|").filter((entry) => entry !== "leave").join()).toBe("groups,now,player,all");
-});
-
-test("television: TV Guide and Home change the page and leave the remote on its rows", async () => {
+test("television: Home goes to its buttons, its menu and the guide, and OK plays", async () => {
   const app = await television("home");
-  await key(app, "u");
-  for (let i = 0; i < 4 && app.count("id:cinema-home-guide"); i++) {
-    if (WHITE.test(String(app.viewStyle("id:cinema-home-guide")?.backgroundColor))) await key(app, "o");
-    else await key(app, i ? "r" : "u");
-    await app.wait(20);
-  }
-  expect(app.count("id:cinema-channel-scroll")).toBe(1);
-  expect(onButtons(app)).toBe(false);
+  expect(at(app)).toBe("card");
+  await send(app, "rr");
+  expect(place(app)).toBe(2);
+  await send(app, "o");
+  expect(log(app)).toContain("TUNE 2");
+  await send(app, "u");
+  expect(lit(app)).toBe("options");
+  await send(app, "d");
+  expect([at(app), place(app)]).toEqual(["card", 2]);
+  await send(app, "b");
+  expect(lit(app)).toBe("menu-home");
+  await send(app, "do");
+  expect(at(app)).toBe("cell");
+  // Back to Home by the menu.
+  await send(app, "lllu");
+  expect(lit(app)).toBe("menu-home");
+  await send(app, "o");
+  expect(at(app)).toBe("card");
+  expect(/STALE/.test(log(app))).toBe(false);
 });
 
-test("a remote's marks and buttons are drawn only where the host offers its keys", async () => {
-  const app = await desktop();
-  await app.press("id:do-keys");
-  for (let i = 0; i < 3; i++) await key(app, "u");
-  expect(marked(app)).toEqual([]);
-  expect(app.count("id:cinema-guide-options")).toBe(0);
-  expect(app.count("id:cinema-guide-0-menu")).toBe(1);
+test("television: a menu over the guide and back leaves the remote where it was", async () => {
+  const app = await television("guide");
+  await send(app, "ldd");
+  const before = lit(app);
+  for (let i = 0; i < 2; i++) await app.press("id:do-cover");
+  expect(lit(app)).toBe(before);
+  await send(app, "d");
+  expect(place(app)).toBe(3);
+});
+
+test("only a television's host brings its view", async () => {
+  for (const app of [await desktop(), await phone()]) {
+    expect(app.count("id:cinema-tv")).toBe(0);
+    expect(app.count("id:cinema-guide-0-menu")).toBe(1);
+    expect(app.count("id:cinema-guide-groups-face")).toBe(1);
+  }
 });

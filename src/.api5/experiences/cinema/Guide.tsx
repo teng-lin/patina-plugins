@@ -15,9 +15,14 @@ function Host() {
   const home = signal(false);
   const keys = signal(false);
   const late = signal(false);
-  // The player's rules for a remote: Up from the first row goes to the guide's buttons.
-  const tv = signal(false), playing = signal(false);
-  const remote = signal({ active: false, entry: 0, keys: "" });
+  // A television. The rules are the player's (guide_actions.rs and back.rs).
+  const tv = signal(false), playing = signal(-1), columns = signal(false), days = signal(false), left = signal(false);
+  const remote = signal({ active: false, entry: 0, keys: "", root: false });
+  const send = (key: string) => {
+    const now = remote(), next = now.active ? now : { active: true, entry: now.entry + 1, keys: "", root: false };
+    remote.set({ ...next, keys: next.keys + key, root: next.root && "ud".includes(key) });
+  };
+  const stay = () => remote.set({ ...remote(), active: false, root: false });
   const menu = signal(0);
   const covered = signal(false);
   // Every tenth station, as a filter such as Favorites would leave.
@@ -49,46 +54,51 @@ function Host() {
       return {
         rowKey: "row-" + id, channel: "Station " + id, title: "Show " + id + " at " + clock(start),
         timeSpan: clock(start) + "–" + clock(end), state: "title", live: start <= OPENED && OPENED < end,
-        focused: first + i === at, playing: false,
+        focused: first + i === at, playing: tv() && id === playing(),
         startOffsetMinutes: start - minute, endOffsetMinutes: end - minute,
         next: { title: "After " + id, timeSpan: clock(end) + "–" + clock(end + after),
           startOffsetMinutes: end - minute, endOffsetMinutes: end + after - minute },
         airings,
-        select: did("TUNE " + id, () => {}), menu: did("menu " + id, () => {}),
+        select: did("TUNE " + id, () => { if (tv()) playing.set(id); }), menu: did("menu " + id, () => {}),
       };
     });
     const row = rows[at - first];
     return {
       kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys() && !remote().active, time: clock(minute),
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
-      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, 
-      groups: tv() ? { ...control, label: "All", run: did("groups", () => {}) } : control,
-      ...(tv() ? {
-        allChannels: { ...control, label: "All playlists", run: did("all", () => {}) },
-        favorites: { ...control, label: "Favorites", run: did("favorites", () => {}) },
-        controls: { ...remote(), leave: did("leave", () => remote.set({ ...remote(), active: false })) },
-      } : {}),
-      now: { ...control, label: "Now", run: did("now", () => {}) }, state: "ready", covered: covered(), columnsOpen: false, columnsWidth: 0,
-      preview: { x: 0, y: 0, width: 0, height: 0, playing: playing(), focused: false,
-        open: playing() ? did("player", () => {}) : undefined },
+      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: tv() ? { ...control, label: "Everything", run: did("groups", () => columns.set(true)) } : control,      now: { ...control, label: "Now", run: did("now", () => {}) }, state: "ready", covered: covered(), columnsOpen: columns(), columnsWidth: 0,
+      preview: tv() ? { x: 720, y: 27, width: 192, height: 108, playing: playing() >= 0, focused: false, open: did("player", () => {}) }
+        : { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
+      ...(tv() ? { controls: { active: !columns() && (home() || remote().active), entry: remote().entry, keys: remote().keys,
+        leave: did("leave", stay), root: (at: boolean) => did("root", () => remote.set({ ...remote(), root: at && remote().active }))() } } : {}),
       navigation: ["Search", "Live TV", "Settings"].map((label, n) => ({ label, icon: "", selected: n === 1, run: did("open " + label, () => {}) })),
       destinationFocus: menu() || undefined,
-      toggleLayout: did("page", () => home.set(!home())),
+      toggleLayout: did("page", () => { home.set(!home()); if (tv()) stay(); }),
       rowUp: at ? move(-1) : undefined, rowDown: at < count - 1 ? move(1) : undefined,
       rowsUp: at ? move(-9) : undefined, rowsDown: at < count - 1 ? move(9) : undefined,
       wheelRows: (steps: number) => move(steps)(),
       earlier: did("earlier", () => cursor.set(minute - HALF)), later: did("later", () => cursor.set(minute + HALF)),
     };
   });
-  const key = (name: "u" | "d" | "l" | "r" | "o") => () => {
-    const now = remote(), f = read();
-    if (now.active) return remote.set({ ...now, keys: now.keys + name });
-    if (name === "u" && !place()) return remote.set({ active: true, entry: now.entry + 1, keys: "" });
-    ({ u: f.rowUp, d: f.rowDown, l: f.earlier, r: f.later, o: f.rows.find((row) => row.focused)?.select })[name]?.();
+  const live = () => !!read().rows.find((row) => row.focused)?.live;
+  const wrap = (by: number) => place.set((place() + by + ids().length) % ids().length);
+  const key = (name: string) => () => {
+    const f = read(), here = home() || remote().active;
+    if (columns()) {
+      if (name === "l" || (name === "b" && !home())) { columns.set(false); send("g"); }
+      if (name === "b" && home()) columns.set(false);
+      if (name === "o" || name === "r") { columns.set(false); if (home()) send("c"); else stay(); }
+    } else if (here) {
+      if (name === "b" && remote().root) left.set(true); else send(name);
+    } else if (name === "l" && live() && !days()) send("l");
+    else if (name === "b") { if (live()) columns.set(true); else cursor.set(OPENED); }
+    else ({ u: () => wrap(-1), d: () => wrap(1), l: f.earlier, r: f.later, o: f.rows.find((row) => row.focused)?.select,
+      m: f.rows.find((row) => row.focused)?.menu } as Record<string, (() => void) | undefined>)[name]?.();
   };
   const press: Record<string, () => void> = {
-    tv: () => { tv.set(true); keys.set(true); }, play: () => playing.set(!playing()),
-    ku: key("u"), kd: key("d"), kl: key("l"), kr: key("r"), ko: key("o"),
+    tv: () => { tv.set(true); keys.set(true); }, days: () => days.set(!days()),
+    ...Object.fromEntries([..."udlrombx"].map((name) => ["k" + name, key(name)])),
+    burst: () => { for (let i = 0; i < 20; i++) key("d")(); },
     keys: () => keys.set(true), down: () => read().rowDown?.(), up: () => read().rowUp?.(),
     wheel: () => read().wheelRows?.(1), fast: () => read().wheelRows?.(9), back: () => read().wheelRows?.(-9), later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
     late: () => late.set(!late()), cover: () => covered.set(!covered()),
@@ -98,7 +108,8 @@ function Host() {
   return <View style={{ flex: 1 }}>
     {/* One point tall, so the guide has the window it believes it has. */}
     <View style={{ flexDirection: "row", height: 1 }}>
-      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 12 }} onPress={run} />)}
+      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 10 }} onPress={run} />)}
+      <Text testID="left">{left() ? "gone" : "inside"}</Text>
       <Text testID="place">{"at " + place()}</Text>
       <Text testID="log">{"log:" + log().join("|")}</Text>
     </View>
