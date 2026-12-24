@@ -9,7 +9,8 @@ const TOTAL = 60;
 const PAGE = 9;
 const NAMES = ["Amber", "Birch", "Cobalt", "Dune", "Ember", "Fjord", "Grove", "Haven", "Islet", "Juniper"];
 const SHOWS = ["Harbor Report", "Night Match", "Garden Hour", "The Crossing", "Late Bulletin", "Quiet Rivers"];
-const RAIL = ["Live TV", "Sports", "Movies", "Shows", "Recordings", "Search"];
+// Every section Patina's panel can hold, in its order.
+const RAIL = ["Search", "Live TV", "Sports hub", "Continue watching", "Recently added", "Movies", "Shows", "Recordings", "Settings"];
 const icon = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><circle cx='10' cy='10' r='7'/></svg>";
 const theme = { accent: "#a7d8ff", background: "#172331", text: "#ffffff", muted: "#b0b8c0" };
 
@@ -21,6 +22,8 @@ const keys = signal(false);
 const covered = signal(false);
 const corner = signal(true);
 const paint = signal(0);
+const rail = signal(0);
+const hub = signal(false);
 const journal = signal<readonly string[]>([]);
 const note = (text: string) => journal.set([...journal(), text]);
 const control = (label: string, run?: Command, more: Partial<Control> = {}): Control =>
@@ -86,7 +89,10 @@ const read = computed((): Guide => {
     now: control("Now", offer("now", () => cursor.set(19 * 60 + 10))),
     groups: control("Generated channels", offer("groups", () => {})),
     covered: hidden, columnsOpen: false, columnsWidth: 0,
-    navigation: hidden ? undefined : RAIL.map((label, n) => ({ label, icon, selected: n === 0, run: offer("open " + label, () => {})! })),
+    navigation: hidden ? undefined : RAIL.map((label, n) => ({ label, icon, selected: n === 1, bottom: label === "Settings", run: offer("open " + label, () => {})! })),
+    destinationFocus: rail() || undefined,
+    favorites: home ? control("Favorites", offer("favorites", () => {})) : undefined,
+    addPlaylist: home ? control("Add playlist", offer("add", () => {})) : undefined,
     switchPage: offer(home ? "guide" : "home", () => page.set(home ? "guide" : "home")),
     home: offer("home", () => page.set("home")),
     preview: { ...previewRect(), playing: playing(), focused: false, open: playing() ? offer("player", () => {}) : undefined },
@@ -129,11 +135,19 @@ const SCENES: Record<string, () => void> = {
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
   cover: () => covered.set(!covered()), late: () => { late = true; },
+  rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()),
 };
 // Android can press a row again at the end of a pan, with no new touch. The
 // test driver's press starts a touch, so "late" hides the next one's start.
 let late = false;
 const hideStart = (e: GestureResponderEvent) => { if (late) { late = false; e.stopPropagation(); } };
+
+// What the Sports hub passes to a guide that draws the rail itself.
+const hubRail = () => <View testID="hub-rail" style={{ width: 76, height: 520 }}>
+  {() => Plugin.sectionRail({ width: 76, items: RAIL.map((label, n) => ({
+    label, icon, selected: n === 2, focused: rail() === n + 1, bottom: label === "Settings", run: () => note("hub " + label),
+  })) })}
+</View>;
 
 function Live() {
   const surface = computed(() => page() === "movies" || page() === "movie" || page() === "recordings" ? page() : "guide");
@@ -150,6 +164,7 @@ function Live() {
           : name === "movie" ? Plugin.views.movies(film()) : Plugin.views.recordings(library());
       }}</Each>
     </View>
+    {() => hub() ? hubRail() : null}
     <View style={{ position: "absolute", top: 0, left: 0, height: 2, flexDirection: "row" }}>
       {Object.keys(SCENES).map(name => <View testID={"set-" + name} onPress={SCENES[name]} style={{ width: 2, height: 2 }} />)}
     </View>

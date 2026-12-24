@@ -5,7 +5,7 @@ import { expect, open, test } from "nsh/test";
 const desktop = { width: 1280, height: 720, platform: "linux" } as const;
 const phone = { width: 390, height: 844, platform: "ios" } as const;
 type App = Awaited<ReturnType<typeof open>>;
-const start = (size: typeof desktop | typeof phone) => open("./App.tsx", size as any);
+const start = (size: { width: number; height: number; platform?: string }) => open("./App.tsx", size as any);
 const journal = (app: App) => (app.texts().find((t) => t.startsWith("journal:")) ?? "journal:").slice(8).split("|").filter(Boolean);
 const place = (app: App) => app.texts().find((t) => t.startsWith("focus:"))!;
 const looksOnly = (app: App) => {
@@ -156,4 +156,66 @@ test("Home offers the next channels to a screen reader", async () => {
   await app.press("id:set-home");
   const all = (node: any): any[] => node ? [node, ...node.children.flatMap(all)] : [];
   expect(all(app.accessibility("id:design")).filter((node) => node.role === "adjustable").map((node) => node.name).join()).toBe("Channels");
+});
+
+const SECTIONS = ["Search", "Live TV", "Sports hub", "Continue watching", "Recently added", "Movies", "Shows", "Recordings", "Settings"];
+const nodes = (node: any): any[] => node ? [node, ...node.children.flatMap(nodes)] : [];
+const inside = (app: any, id: string, height: number) => {
+  const box = app.layout("id:" + id);
+  return !!box && box.y >= 0 && box.y + box.height <= height;
+};
+
+for (const [width, height] of [[1280, 720], [1366, 768], [1920, 1080]]) {
+  test(`${width}x${height}: Home has no picture and its whole menu fits`, async () => {
+    const app = await start({ width, height });
+    await app.press("id:set-home");
+    expect(app.count("id:uhf-picture")).toBe(0);
+    const entries = ["uhf-home-reset", "uhf-home-favorites", ...SECTIONS.map((_, n) => "uhf-home-nav-" + n), "uhf-add-playlist"];
+    expect(entries.filter((id) => !inside(app, id, height)).join()).toBe("");
+    // The player is still one press away, and playing changes nothing here.
+    expect(app.count("id:uhf-guide-preview")).toBe(1);
+    const menu = app.layout("id:uhf-home-reset")!.y;
+    await app.press("id:set-idle");
+    expect(app.layout("id:uhf-home-reset")!.y).toBe(menu);
+  });
+
+  test(`${width}x${height}: the slim rail holds every section of the panel`, async () => {
+    const app = await start({ width, height });
+    const tabs = nodes(app.accessibility("id:uhf-rail")).filter((node) => node.role === "tab");
+    expect(tabs.map((node) => node.name).join()).toBe(SECTIONS.join());
+    expect(SECTIONS.filter((_, n) => !inside(app, "uhf-schedule-nav-" + n, height)).join()).toBe("");
+    expect(app.layout("id:uhf-rail")!.width).toBe(76);
+    await app.press("id:uhf-schedule-nav-5");
+    expect(journal(app).at(-1)).toBe("open Movies");
+  });
+}
+
+test("the remote's focus is visible on the slim rail and leaves it", async () => {
+  const app = await start(desktop);
+  expect(app.count("id:uhf-rail-focus")).toBe(0);
+  const y = (n: number) => app.layout("id:uhf-schedule-nav-" + n)!.y;
+  await app.press("id:set-rail");
+  expect(app.layout("id:uhf-rail-focus")!.y).toBe(y(0));
+  await app.press("id:set-railDown");
+  expect(app.layout("id:uhf-rail-focus")!.y).toBe(y(1));
+  await app.press("id:set-railUp");
+  expect(app.count("id:uhf-rail-focus")).toBe(0);
+});
+
+test("a narrow page shows the rail while it has the focus", async () => {
+  const app = await start({ width: 700, height: 900 });
+  expect(app.count("id:uhf-rail")).toBe(0);
+  await app.press("id:set-rail");
+  expect(app.count("id:uhf-rail-focus")).toBe(1);
+});
+
+test("Sports gets the same rail", async () => {
+  const app = await start(desktop);
+  await app.press("id:set-hub");
+  const tabs = nodes(app.accessibility("id:hub-rail")).filter((node) => node.role === "tab");
+  expect(tabs.map((node) => node.name).join()).toBe(SECTIONS.join());
+  await app.press("id:set-rail");
+  expect(app.count("id:hub-rail >> id:uhf-rail-focus")).toBe(1);
+  await app.press("id:uhf-rail-1");
+  expect(journal(app).at(-1)).toBe("hub Live TV");
 });
