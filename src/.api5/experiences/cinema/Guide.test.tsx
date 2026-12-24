@@ -405,3 +405,122 @@ test("the menu lights only the section the keys are on", async () => {
   expect(lit()).toBe(at);
   silent(app);
 });
+
+// A television. The harness has no such idiom, so its host offers the remote's
+// keys here as the player does there.
+const television = async (page: string, playing = true) => {
+  const app = await open("./App.tsx", { width: 960, height: 540, platform: "linux", clock: { time } });
+  await app.press("id:do-tv");
+  if (playing) await app.press("id:do-play");
+  if (page === "home") await app.press("id:do-home");
+  return app;
+};
+const WHITE = /^#?FFFFFF(FF)?$/i;
+const key = (app: App, name: string) => app.press("id:do-k" + name);
+// Some buttons lie on a face that carries their fill.
+const FACES = ["home-open", "nav-0", "nav-1", "nav-2", "guide-groups", "guide-now", "guide-preview", "schedule-all",
+  "home-favorites", "guide-options", "guide-menu"].map((id) => "id:cinema-" + id + "-face");
+const corner = (b: { x: number; y: number }) => Math.round(b.x) + "," + Math.round(b.y);
+type Button = { at: string; box: NonNullable<ReturnType<App["layout"]>> };
+const buttons = (app: App): Button[] => Array.from({ length: app.count("role:button") }, (_, i) => {
+  const box = app.layout("role:button >> nth=" + i)!;
+  return { at: corner(box), box };
+});
+// Where the remote is, as a viewer sees it: the white buttons.
+const marked = (app: App) => [
+  ...Array.from({ length: app.count("role:button") }, (_, i) => "role:button >> nth=" + i), ...FACES,
+].filter((id) => app.count(id) && WHITE.test(String(app.viewStyle(id)?.backgroundColor))).map((id) => corner(app.layout(id)!));
+const onButtons = (app: App) => marked(app).length > 0;
+
+for (const page of ["guide", "home"]) for (const playing of [true, false]) {
+  test(`television ${page}${playing ? " with a player" : ""}: the arrows reach every button on the screen`, async () => {
+    const app = await television(page, playing);
+    const all = buttons(app), reached = new Set<string>();
+    const look = () => {
+      const now = marked(app);
+      if (now.length > 1) throw new Error("focus in two places: " + now.join(" "));
+      now.forEach((at) => reached.add(at));
+      if (now.length) return;
+      // Among the rows, OK opens the station the keys are on.
+      const name = app.layout("id:cinema-rows >> text:Station " + place(app))!;
+      all.filter(({ box }) => box.width > 400 && box.y <= name.y && name.y < box.y + box.height)
+        .forEach(({ at }) => reached.add(at));
+    };
+    look();
+    await key(app, "u");
+    for (let row = 0; row < 5; row++) {
+      for (const way of ["l", "r"]) for (let i = 0; i < 10; i++) { await key(app, way); look(); }
+      await key(app, "u");
+      look();
+    }
+    for (let i = 0; i < 6 && onButtons(app); i++) await key(app, "d");
+    expect(onButtons(app)).toBe(false);
+    expect(place(app)).toBe(0);
+    // Down goes on through the rows from where the remote left them.
+    for (let i = 0; i < 4; i++) { look(); await key(app, "d"); }
+    const window = box(app, "cinema-rows"), page_ = app.layout("id:cinema-channel-scroll") ?? box(app, "cinema-home-scroll");
+    const missed = all.filter(({ at, box: b }) => !reached.has(at) && b.x < 960 &&
+      !(b.width > 400 && b.y >= window.y - 1 && b.y + b.height > page_.y + 4 * b.height));
+    if (missed.length) throw new Error("no arrow reaches the button at " + missed.map(({ at }) => at).join(" and "));
+    silent(app);
+  });
+}
+
+test("television: Left then Right, and Up then Down, return to the button they left", async () => {
+  for (const page of ["guide", "home"]) {
+    const app = await television(page);
+    await key(app, "u");
+    expect(marked(app).length).toBe(1);
+    let moves = 0;
+    for (const [out, back] of [["r", "l"], ["r", "l"], ["u", "d"], ["l", "r"]] as const) {
+      const before = marked(app).join();
+      await key(app, out);
+      const moved = marked(app).join();
+      if (moved === before) continue;
+      moves++;
+      await key(app, back);
+      expect(marked(app).join()).toBe(before);
+      await key(app, out);
+    }
+    expect(moves >= 3).toBe(true);
+  }
+});
+
+test("television: OK does what the button says, and the lineup's buttons lead back to the rows", async () => {
+  const app = await television("guide");
+  await key(app, "u");
+  await key(app, "o");
+  expect(log(app)).toBe("groups");
+  expect(onButtons(app)).toBe(true);
+  for (const name of ["now", "player", "all"]) {
+    await key(app, "r");
+    await key(app, "o");
+    await app.wait(20);
+    expect(log(app)).toContain(name);
+    // The remote comes back to the button it used.
+    if (!onButtons(app)) await key(app, "u");
+    expect(onButtons(app)).toBe(true);
+  }
+  expect(log(app).split("|").filter((entry) => entry !== "leave").join()).toBe("groups,now,player,all");
+});
+
+test("television: TV Guide and Home change the page and leave the remote on its rows", async () => {
+  const app = await television("home");
+  await key(app, "u");
+  for (let i = 0; i < 4 && app.count("id:cinema-home-guide"); i++) {
+    if (WHITE.test(String(app.viewStyle("id:cinema-home-guide")?.backgroundColor))) await key(app, "o");
+    else await key(app, i ? "r" : "u");
+    await app.wait(20);
+  }
+  expect(app.count("id:cinema-channel-scroll")).toBe(1);
+  expect(onButtons(app)).toBe(false);
+});
+
+test("a remote's marks and buttons are drawn only where the host offers its keys", async () => {
+  const app = await desktop();
+  await app.press("id:do-keys");
+  for (let i = 0; i < 3; i++) await key(app, "u");
+  expect(marked(app)).toEqual([]);
+  expect(app.count("id:cinema-guide-options")).toBe(0);
+  expect(app.count("id:cinema-guide-0-menu")).toBe(1);
+});

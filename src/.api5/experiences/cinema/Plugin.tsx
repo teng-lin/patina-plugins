@@ -29,11 +29,28 @@ function gReveal(focused: boolean, vertical: "end" | "nearest" = "nearest") {
   };
 }
 
-type Press = Command | ((e: PressEvent) => void);
-function gPill(id: string, label: string, run?: Press, state?: Partial<Control>, name = label, keys?: () => boolean) {
-  if (!label) return null;
+// On a television the host hands the remote's keys to the guide's own buttons.
+// This is the one they are on. Elsewhere it stays unset and nothing reads differently.
+const remoteAt = signal<string | undefined>(undefined);
+// Whether a button is lit, and in which colours. A television tells the button
+// the remote is on (white) from the one that is merely chosen (dark teal).
+function pillLook(id: string, remote: boolean, run: unknown, state?: Partial<Control>) {
   const { focused = false, selected = false, destructive = false } = state ?? {};
-  const white = focused || selected;
+  const color = destructive ? gLive : run ? gText : gMuted;
+  if (remote) {
+    const here = remoteAt() === id;
+    return { focused: here, selected, destructive, background: here ? gText : selected ? "#25534E" : gSurface,
+      color: here ? gInk : color };
+  }
+  const lit = focused || selected;
+  return { focused, selected, destructive, background: lit ? "#68EFCB" : gSurface, color: lit ? gInk : color };
+}
+
+type Press = Command | ((e: PressEvent) => void);
+type Look = Partial<Control> & { remote?: boolean };
+function gPill(id: string, label: string, run?: Press, state?: Look, name = label, keys?: () => boolean) {
+  if (!label) return null;
+  const { focused, selected, background, color } = pillLook(id, !!state?.remote, run, state);
   const reveal = gReveal(focused);
   return (
     <View
@@ -54,12 +71,12 @@ function gPill(id: string, label: string, run?: Press, state?: Partial<Control>,
         borderRadius: 22,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: white ? "#68EFCB" : gSurface,
+        backgroundColor: background,
       }}
     >
       <Text
         style={{
-          color: white ? gInk : destructive ? gLive : run ? gText : gMuted,
+          color,
           fontSize: 15,
           fontWeight: "600",
           numberOfLines: 1,
@@ -77,8 +94,8 @@ function gControl(id: string, control: Control, fallback: string, suffix = "") {
   return gPill(id, label && label + suffix, control.run, control, label);
 }
 
-function gStep(id: string, label: string, run?: Press, name = label) {
-  return run ? gPill(id, label, run, undefined, name) : null;
+function gStep(id: string, label: string, run?: Press, name = label, remote = false) {
+  return run ? gPill(id, label, run, { remote }, name) : null;
 }
 
 function gLine(text: string, size = 13, color = gMuted) {
@@ -169,7 +186,7 @@ function gRuler(read: () => Guide, wide: boolean, width?: (points: number) => vo
 }
 function gNavigation(f: Guide, wide: boolean, home: Command) {
   return <View style={{flexDirection:"row",height:58,flexShrink:0,alignItems:"center",gap:8,paddingHorizontal:wide?24:10}}>
-    {gPill(f.compact?"cinema-home-open":"cinema-home-reset", "Home", home, {selected:!f.compact})}
+    {drawPills([homePill(f,home)])}
     <Scroll testID="cinema-top-navigation" horizontal style={{flex:1,height:54}}
       contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
       {drawPills(navPills(f,()=>f.compact ? f.now.run : f.toggleLayout))}
@@ -245,7 +262,7 @@ function gFilledRow(wide: boolean, compact: boolean) {
   return Math.max(base,Math.floor(page/(isTouch() ? 8 : 9))-8);
 }
 
-function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,time:string,h:number) {
+function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,time:string,h:number,remote:boolean) {
   const reveal=gReveal((keys || !isTouch()) && row.focused,"end");
   const title=((row as {favorite?:boolean}).favorite?"★ ":"")+row.channel;
   const listing=gListing(row);
@@ -257,19 +274,21 @@ function gBand(row:Guide["rows"][number],index:number,wide:boolean,keys:boolean,
       accessibilityLabel={gJoin([title,listing.title,listing.timeSpan,row.playing?"Playing":""])}
       style={{flexDirection:"row",gap:gGap,flex:1,minWidth:0}}>
       {gLogo(row,gStation(wide),h)}
-      {gTrack(()=>row,()=>row.focused,()=>time,wide,"cinema-track-"+index)}
+      {gTrack(()=>row,()=>row.focused && remoteAt() === undefined,()=>time,wide,"cinema-track-"+index)}
     </View>
-    <View style={{width:gMenuWidth,justifyContent:"center"}}>{gStep("cinema-guide-"+index+"-menu","•••",unlessPanned(row.menu),"Options for "+title)}</View>
+    <View style={{width:gMenuWidth,justifyContent:"center"}}>{remote?null:gStep("cinema-guide-"+index+"-menu","•••",unlessPanned(row.menu),"Options for "+title)}</View>
   </View>
 }
 function gBands(f: Guide, wide: boolean) {
   return <View {...panWatch()} style={{gap:8,flexShrink:0}}>
-    {f.rows.map((row,index)=>gBand(row,index,wide,f.keys,f.time,gFilledRow(wide,!!f.compact)))}{gNowLine(()=>f.time,wide)}
+    {f.rows.map((row,index)=>gBand(row,index,wide,f.keys,f.time,gFilledRow(wide,!!f.compact),onRemote(f)))}{gNowLine(()=>f.time,wide)}
   </View>;
 }
 
 export const guideReturn = "direct";
 export const guideLayout = "backdrop";
+// On a television Patina hands the remote's keys to the buttons around the rows.
+export const guideControls = "keys";
 // The sections are the row of buttons across the top. Patina marks its place there.
 export const sectionMenu = "top";
 
@@ -354,7 +373,7 @@ const hitArea = {position:"absolute",left:0,right:0,top:0,bottom:0} as const;
 const pillArea = {...hitArea,borderRadius:22} as const;
 
 function mountedBand(item: () => Place, index: () => number, wide: boolean, height: () => number,
-                     cursor: () => string, keys: () => boolean, follow: () => boolean, logo?: MountedLogo) {
+                     cursor: () => string, keys: () => boolean, follow: () => boolean, remote: () => boolean, logo?: MountedLogo) {
   const row = (): Guide["rows"][number] | undefined => item().row;
   const focused = computed(() => !!row()?.focused);
   const channel = computed(() => row()?.channel ?? "");
@@ -365,7 +384,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
   // only for keys and pointers, which move it themselves.
   const shown = computed(() => {
     const r = row();
-    return r && r.focused && isTouch() && !keys() ? {...r, focused:false} : r;
+    return r && r.focused && (remoteAt() !== undefined || isTouch() && !keys()) ? {...r, focused:false} : r;
   });
   let node: ViewRef | null = null;
   const reveal = () => {
@@ -398,7 +417,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
       accessibilityLabel={"Options for "+title} accessibilityState={{disabled:false,selected:false}}
       onPress={run} style={pillArea}/>;
   };
-  const hasMenu = computed(() => !!row()?.menu);
+  const hasMenu = computed(() => !!row()?.menu && !remote());
   return <View testID="guide-row" ref={(v)=>{node=v}} onLayout={reveal}
     style={{flexDirection:"row",gap:gGap,height:h(),flexShrink:0,alignItems:"stretch"}}>
     <View testID={"cinema-guide-"+index()} hoverStyle={{opacity:0.86}} activeStyle={{opacity:0.67}}
@@ -429,12 +448,9 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
 }
 
 // Only presentation follows the slot. Every accessible hit captures one offer.
-function chromePill(id: string, label: string, run?: Command, state?: Partial<Control>, name = label) {
-  const { focused = false, selected = false, destructive = false } = state ?? {};
-  const white = focused || selected;
-  return { id, label, run, name, focused, selected, destructive,
-    background: white ? "#68EFCB" : gSurface,
-    color: white ? gInk : destructive ? gLive : run ? gText : gMuted };
+function chromePill(id: string, label: string, run?: Command, state?: Look, name = label) {
+  const remote = !!state?.remote;
+  return { id, label, run, name, remote, ...pillLook(id, remote, run, state) };
 }
 type Pill = ReturnType<typeof chromePill> & {route?: Command};
 function chromeList(stamps: () => readonly GuideStamp[], keys: () => boolean, project: (frame: Guide) => (Pill|null)[]) {
@@ -449,8 +465,8 @@ function chromeList(stamps: () => readonly GuideStamp[], keys: () => boolean, pr
     const color = computed(()=>slot().color);
     const background = computed(()=>slot().background);
     const hit = (p: Pill & {key:number}) => {
-      const reveal = gReveal(p.focused);
       const {id, name, run, selected, route, key} = p;
+      const reveal = gReveal(p.focused);
       const state = {disabled:!run, selected};
       const press = run ? ()=>{ if (route || stamps()[0]?.key === key) run(); } : undefined;
       const onLayout = reveal.onLayout;
@@ -463,40 +479,132 @@ function chromeList(stamps: () => readonly GuideStamp[], keys: () => boolean, pr
         borderRadius:22,alignItems:"center",justifyContent:"center",backgroundColor:background()}}>
       <Text accessibilityElementsHidden style={{pointerEvents:"none",color:color(),fontSize:15,
         fontWeight:"600",numberOfLines:1,textOverflow:"ellipsis"}}>{label()}</Text>
-      <Each of={[slot()]} key={p=>p.route ?? p.key}>{p=>untracked(()=>hit(p()))}</Each>
+      <Each of={[slot()]} key={p=>(p.remote && p.focused ? "on/"+p.key : p.route ?? p.key)}>{p=>untracked(()=>hit(p()))}</Each>
     </View>;
   }}</Each>;
 }
 
-const chromeControl = (id: string, c: Control, fallback: string) =>
-  chromePill(id,c.label || (c.run ? fallback : ""),c.run,c);
-// Every button around the rows, in the order it is drawn. Both pages draw these.
+// Optional, from the host, and only on a television. The remote's keys since it
+// came to the guide's buttons, oldest first: u, d, l, r and o for OK.
+type Remote = Readonly<{ active: boolean; entry: number; keys: string; leave: Command }>;
+const remoteOf = (f: Guide) => (f as Guide & { controls?: Remote }).controls;
+const onRemote = (f: Guide) => !!remoteOf(f);
+const chromeControl = (id: string, c: Control, fallback: string, remote = false) =>
+  chromePill(id,c.label || (c.run ? fallback : ""),c.run,{...c,remote});
+const shown = (pills: readonly (Pill|null)[]) => pills.filter((p): p is Pill => !!p?.label);
+// Every button around the rows, in the order it is drawn. Both pages draw these,
+// and a remote walks them (controlRows).
+function homePill(f: Guide, run?: Command) {
+  return chromePill(f.compact?"cinema-home-open":"cinema-home-reset","Home",run,{selected:!f.compact,remote:onRemote(f)});
+}
 function navPills(f: Guide, here: (item: NonNullable<Guide["navigation"]>[number]) => Command | undefined): Pill[] {
   return (f.navigation ?? []).map((item,i)=>chromePill("cinema-nav-"+i,item.label,item.selected ? here(item) : item.run,
-    gSection(f,i,!!f.compact && item.selected)));
+    {...gSection(f,i,!!f.compact && item.selected),remote:onRemote(f)}));
 }
 function previewPill(f: Guide) {
   const {preview} = f;
   return preview.playing && preview.open
-    ? chromePill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}) : null;
+    ? chromePill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused,remote:onRemote(f)}) : null;
 }
 function chromeTools(f: Guide): Pill[] {
-  const current = f.rows.find(row=>row.focused);
-  return [
-    chromePill("cinema-guide-groups",f.columnsOpen?"Close groups":"Groups  ▾",f.columnsOpen?f.closeColumns:f.groups.run,{selected:f.columnsOpen}),
-    chromeControl("cinema-guide-now",f.now,"Now"),
+  const current = f.rows.find(row=>row.focused), remote = onRemote(f);
+  return shown([
+    chromePill("cinema-guide-groups",f.columnsOpen?"Close groups":"Groups  ▾",f.columnsOpen?f.closeColumns:f.groups.run,{selected:f.columnsOpen,remote}),
+    chromeControl("cinema-guide-now",f.now,"Now",remote),
     f.compact ? previewPill(f) : null,
-    f.allChannels?chromeControl("cinema-schedule-all",f.allChannels,"All channels"):null,
-    f.favorites?chromeControl("cinema-home-favorites",f.favorites,"Favorites"):null,
-    !current?chromeControl("cinema-guide-menu",f.menu,"Menu"):null,
-  ].filter((p): p is Pill => !!p?.label);
+    f.allChannels?chromeControl("cinema-schedule-all",f.allChannels,"All channels",remote):null,
+    f.favorites?chromeControl("cinema-home-favorites",f.favorites,"Favorites",remote):null,
+    // A row's own button would need a way into each row, so a remote has one here.
+    f.compact && remote && current?.menu?chromePill("cinema-guide-options","Options",current.menu,{remote},"Options for "+current.channel):null,
+    !current?chromeControl("cinema-guide-menu",f.menu,"Menu",remote):null,
+  ]);
 }
 const watchPill = (f: Guide, run?: Press) => {
   const current = f.rows.find(row=>row.focused);
-  return current?.select ? gPill("cinema-home-play",current.live?"Watch live":"Open",run,{selected:!f.preview.focused}) : null;
+  return current?.select ? gPill("cinema-home-play",current.live?"Watch live":"Open",run,{selected:!f.preview.focused && !onRemote(f),remote:onRemote(f)}) : null;
 };
 const drawPills = (pills: readonly (Pill|null)[]) => pills.map(p=>p &&
-  gPill(p.id,p.label,p.run,{focused:p.focused,selected:p.selected,destructive:p.destructive},p.name));
+  gPill(p.id,p.label,p.run,{focused:p.focused,selected:p.selected,destructive:p.destructive,remote:p.remote},p.name));
+
+type Stop = { id: string; run: Command; rows?: boolean };
+// What a remote walks: the drawn buttons that do something, row by row. `rows`
+// marks a button that changes the lineup, so the remote goes on in it.
+function controlRows(f: Guide, hero: boolean): Stop[][] {
+  const current = f.rows.find(row=>row.focused);
+  const LINEUP = ["cinema-home-open","cinema-home-reset","cinema-guide-now","cinema-schedule-all","cinema-home-favorites"];
+  const stops = (pills: readonly (Pill|null)[]) => shown(pills).flatMap((p): Stop[] =>
+    p.run ? [{id:p.id,run:p.run,rows:LINEUP.includes(p.id)}] : []);
+  const section = f.navigation?.findIndex(item=>item.selected) ?? -1;
+  const nav = stops([homePill(f,f.compact ? f.toggleLayout : f.now.run),
+    ...navPills(f,()=>f.compact ? f.now.run : f.toggleLayout)])
+    .map(stop=>stop.id === "cinema-nav-"+section ? {...stop,rows:true} : stop);
+  const tools = stops(chromeTools(f));
+  if (f.compact) return [nav,tools].filter(row=>row.length);
+  const actions: Stop[] = [...stops([previewPill(f)]),
+    ...(current?.select ? [{id:"cinema-home-play",run:current.select}] : []),
+    ...(f.toggleLayout ? [{id:"cinema-home-guide",run:f.toggleLayout,rows:true}] : []),
+    ...(current?.menu ? [{id:"cinema-home-options",run:current.menu}] : [])];
+  return (hero ? [nav,actions,tools] : [nav,[...actions,...tools]]).filter(row=>row.length);
+}
+
+// The host tells which keys were pressed since the remote came to the buttons.
+// It keeps the place while a menu, the groups or another page is in front.
+function walkControls(read: GuideRead) {
+  const opened = remoteOf(untracked(read));
+  let entry = opened?.entry, done = opened?.keys.length ?? 0;
+  let last: string | undefined = untracked(remoteAt);
+  let leaving = false;
+  // The way back up or down returns to the button it left.
+  let columns: Record<number,string> = {};
+  effect(() => {
+    const f = read(), controls = remoteOf(f);
+    windowSize();
+    untracked(() => {
+      if (!controls?.active) {
+        leaving = false;
+        if (remoteAt() !== undefined) { last = remoteAt(); remoteAt.set(undefined); }
+        return;
+      }
+      if (leaving) return controls.leave();
+      if (controls.entry !== entry) { entry = controls.entry; done = 0; columns = {}; }
+      const width = windowSize().width-f.columnsWidth;
+      const rows = controlRows(f,homeFrame(width>=720 && windowSize().height>=480).hero > 0);
+      if (!rows.length) return controls.leave();
+      let y = rows.findIndex(row=>row.some(stop=>stop.id === (remoteAt() ?? last)));
+      let x = y < 0 ? 0 : rows[y]!.findIndex(stop=>stop.id === (remoteAt() ?? last));
+      if (y < 0) y = rows.length-1;
+      const keys = controls.keys.slice(done);
+      done = controls.keys.length;
+      for (const key of keys) {
+        const row = rows[y]!, stop = row[x]!;
+        if (key === "l") x = Math.max(0,x-1);
+        else if (key === "r") x = Math.min(row.length-1,x+1);
+        else if (key === "o") {
+          leaving = !!stop.rows;
+          stop.run();
+          break;
+        } else {
+          const to = y + (key === "u" ? -1 : 1);
+          if (to >= rows.length) { leaving = true; break; }
+          if (to < 0) continue;
+          columns[y] = stop.id;
+          const back = rows[to]!.findIndex(({id})=>id === columns[to]);
+          x = back < 0 ? Math.min(x,rows[to]!.length-1) : back;
+          y = to;
+        }
+        if (key === "l" || key === "r") columns = {};
+      }
+      last = rows[y]![x]!.id;
+      remoteAt.set(last);
+    });
+    // The button's own command may retire this frame, so leave with the next one.
+    if (leaving) queueMicrotask(() => untracked(() => {
+      const now = remoteOf(read());
+      if (leaving && now?.active) now.leave();
+    }));
+  });
+  cleanup(() => remoteAt.set(undefined));
+}
 
 // The host sends the rows around its place, never the whole list. Wheels and
 // the D-pad move that place. A finger scrolls the page natively, and the place
@@ -657,6 +765,7 @@ function guideRows(read: GuideRead, stamps: () => readonly GuideStamp[], wide: b
   const touch = touchRows(read,()=>height()+8,page,spot);
   let axis = 0;
   const follow = () => !isTouch() || keys();
+  const remote = computed(() => onRemote(read()));
   return {
     start: touch.start,
     onScroll: touch.onScroll,
@@ -665,7 +774,7 @@ function guideRows(read: GuideRead, stamps: () => readonly GuideStamp[], wide: b
     view: <View onLayout={(e)=>touch.onLayout(e.bounds.origin.y)} {...timeDrag(read,()=>axis*30/gSpan(wide))} {...panWatch()}
       style={{flexShrink:0,paddingTop:touch.before(),paddingBottom:touch.after()}}>
       <View testID="cinema-rows" onWheel={input.wheel()} style={{gap:8,flexShrink:0}}>
-        <Each of={places()} key={(p: Place)=>p.view}>{(p,index)=>mountedBand(p,index,wide,height,time,keys,follow,logo)}</Each>
+        <Each of={places()} key={(p: Place)=>p.view}>{(p,index)=>mountedBand(p,index,wide,height,time,keys,follow,remote,logo)}</Each>
         {gNowLine(time,wide)}
       </View>
     </View>,
@@ -690,7 +799,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
   const focus = computed(() => gFocus(read()));
   const home = (f: Guide): Pill[] => {
     const route = (f as Routed).pageRoute, run = f.toggleLayout && (route ?? f.toggleLayout);
-    return [{...chromePill("cinema-home-open","Home",run && (()=>{
+    return [{...homePill(f,run && (()=>{
       page?.scrollTo({y:0,animated:false});
       run();
     })),route}];
@@ -771,6 +880,7 @@ export function mountedGuide(live: GuideRead) {
     return !f.compact && !f.covered && f.toggleLayout ? "home/" + f.columnsWidth : "";
   });
   const spot: Spot = {};
+  walkControls(read);
   return <View accessibilityElementsHidden={behind()} style={{flex:1,minHeight:0}}>
     {() => {
       if (timeline()) {
@@ -796,7 +906,10 @@ function routeButton(read: () => Guide, offer: (f: Guide) => Command | undefined
     return offered && (f.pageRoute ?? offered);
   });
   return <Each of={run() ? [run()!] : []} key={(command) => command}>
-    {(command) => untracked(() => draw(command(), () => read().keys))}
+    {(command) => () => {
+      remoteAt(); // Lit and put out in place. It never changes off a television.
+      return untracked(() => draw(command(), () => read().keys));
+    }}
   </Each>;
 }
 
@@ -813,8 +926,8 @@ function mountedHome(read: GuideRead, wide: boolean, spot: Spot) {
   };
   const actions = [
     part((f,current)=>[...drawPills([previewPill(f)]), watchPill(f,unlessPanned(current?.select))]),
-    routeButton(read,f=>f.toggleLayout,(run,keys)=>gPill("cinema-home-guide","TV Guide",run,undefined,"TV Guide",keys)),
-    part((_,current)=>gStep("cinema-home-options","Options",unlessPanned(current?.menu))),
+    routeButton(read,f=>f.toggleLayout,(run,keys)=>gPill("cinema-home-guide","TV Guide",run,{remote:onRemote(untracked(read))},"TV Guide",keys)),
+    part((f,current)=>gStep("cinema-home-options","Options",unlessPanned(current?.menu),"Options",onRemote(f))),
   ];
   return <View testID="cinema-guide" style={{flex:1,minHeight:0,backgroundColor:gInk}}>
     {part(f=>gNavigation(f,wide,()=>{
@@ -875,8 +988,8 @@ function renderGuide(f: Guide, spot?: Spot) {
   const {hero, shelf, detail}=f.compact?{hero:0,shelf:0,detail:false}:homeFrame(wide);
   const actions=f.compact||f.covered?[]:[
     ...drawPills([previewPill(f)]), watchPill(f,unlessPanned(current?.select)),
-    gStep("cinema-home-guide","TV Guide",f.toggleLayout),
-    gStep("cinema-home-options","Options",unlessPanned(current?.menu)),
+    gStep("cinema-home-guide","TV Guide",f.toggleLayout,"TV Guide",onRemote(f)),
+    gStep("cinema-home-options","Options",unlessPanned(current?.menu),"Options",onRemote(f)),
   ];
   return <View testID="cinema-guide" style={{flex:1,minHeight:0,backgroundColor:gInk}}>
     {gNavigation(f,wide,home)}

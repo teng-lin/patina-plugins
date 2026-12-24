@@ -15,6 +15,9 @@ function Host() {
   const home = signal(false);
   const keys = signal(false);
   const late = signal(false);
+  // The player's rules for a remote: Up from the first row goes to the guide's buttons.
+  const tv = signal(false), playing = signal(false);
+  const remote = signal({ active: false, entry: 0, keys: "" });
   const menu = signal(0);
   const covered = signal(false);
   // Every tenth station, as a filter such as Favorites would leave.
@@ -56,11 +59,18 @@ function Host() {
     });
     const row = rows[at - first];
     return {
-      kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys(), time: clock(minute),
+      kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys() && !remote().active, time: clock(minute),
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
-      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, groups: control,
+      description: "", source: "", emptyMessage: "", emptyAction: control, menu: control, 
+      groups: tv() ? { ...control, label: "All", run: did("groups", () => {}) } : control,
+      ...(tv() ? {
+        allChannels: { ...control, label: "All playlists", run: did("all", () => {}) },
+        favorites: { ...control, label: "Favorites", run: did("favorites", () => {}) },
+        controls: { ...remote(), leave: did("leave", () => remote.set({ ...remote(), active: false })) },
+      } : {}),
       now: { ...control, label: "Now", run: did("now", () => {}) }, state: "ready", covered: covered(), columnsOpen: false, columnsWidth: 0,
-      preview: { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
+      preview: { x: 0, y: 0, width: 0, height: 0, playing: playing(), focused: false,
+        open: playing() ? did("player", () => {}) : undefined },
       navigation: ["Search", "Live TV", "Settings"].map((label, n) => ({ label, icon: "", selected: n === 1, run: did("open " + label, () => {}) })),
       destinationFocus: menu() || undefined,
       toggleLayout: did("page", () => home.set(!home())),
@@ -70,7 +80,15 @@ function Host() {
       earlier: did("earlier", () => cursor.set(minute - HALF)), later: did("later", () => cursor.set(minute + HALF)),
     };
   });
+  const key = (name: "u" | "d" | "l" | "r" | "o") => () => {
+    const now = remote(), f = read();
+    if (now.active) return remote.set({ ...now, keys: now.keys + name });
+    if (name === "u" && !place()) return remote.set({ active: true, entry: now.entry + 1, keys: "" });
+    ({ u: f.rowUp, d: f.rowDown, l: f.earlier, r: f.later, o: f.rows.find((row) => row.focused)?.select })[name]?.();
+  };
   const press: Record<string, () => void> = {
+    tv: () => { tv.set(true); keys.set(true); }, play: () => playing.set(!playing()),
+    ku: key("u"), kd: key("d"), kl: key("l"), kr: key("r"), ko: key("o"),
     keys: () => keys.set(true), down: () => read().rowDown?.(), up: () => read().rowUp?.(),
     wheel: () => read().wheelRows?.(1), fast: () => read().wheelRows?.(9), back: () => read().wheelRows?.(-9), later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
     late: () => late.set(!late()), cover: () => covered.set(!covered()),
@@ -80,7 +98,7 @@ function Host() {
   return <View style={{ flex: 1 }}>
     {/* One point tall, so the guide has the window it believes it has. */}
     <View style={{ flexDirection: "row", height: 1 }}>
-      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 20 }} onPress={run} />)}
+      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 12 }} onPress={run} />)}
       <Text testID="place">{"at " + place()}</Text>
       <Text testID="log">{"log:" + log().join("|")}</Text>
     </View>
