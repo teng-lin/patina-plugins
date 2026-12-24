@@ -6,6 +6,8 @@ These eight API 5 examples run in the screen SDK playground with generated chann
 | --- | --- | ---: |
 | [Cinema](.api5/experiences/cinema/Plugin.tsx) | Full-width guide, library, recordings and an optional Sports cards renderer requiring separate host configuration | 11 |
 | [UHF](.api5/experiences/uhf/Plugin.tsx) | Shelf navigation, a timeline guide moved by wheel, keys or touch, a corner preview, library and recordings | 20 |
+| [Cinema](.api5/experiences/cinema/Plugin.tsx) | Full-width timeline guide, library, recordings and an optional Sports cards renderer requiring separate host configuration | 21 |
+| [UHF](.api5/experiences/uhf/Plugin.tsx) | Shelf navigation, guide, library and recordings | 11 |
 | [Pressroom](.api5/guides/pressroom/Plugin.tsx) | Channel logos and a timeline for the selected group. Choose a news group in the host. | 16 |
 | [Harbor](.api5/guides/harbor/Plugin.tsx) | Station preview, duplicate names and long press | 8 |
 | [Dusk](.api5/guides/dusk/Plugin.tsx) | Current and next cells with a gold focus treatment | 8 |
@@ -89,6 +91,7 @@ cmp src/guides.json ./release-guides/guides.json
 ```
 
 The separate [API 5 source tree](.api5/) keeps its SDK imports outside the Sports TypeScript project. The [guide workflow](../.github/workflows/guides.yml) runs separately from the Sports checks. Each guide includes a synthetic app and tests. UHF adds a [long lineup](.api5/experiences/uhf/live/) that moves under a drag and records every command. Cinema and UHF share [journeys](.api5/experiences/host/) covering guide focus, menus, movie resume, season selection and recording identity. These checks do not establish real playback, TV input or Sports coverage.
+The separate [API 5 source tree](.api5/) keeps its SDK imports outside the Sports TypeScript project. The [guide workflow](../.github/workflows/guides.yml) runs separately from the Sports checks. Each guide includes a synthetic app and tests. Cinema and UHF share [journeys](.api5/experiences/host/) covering guide focus, menus, movie resume, season selection and recording identity. Cinema adds [its own](.api5/experiences/cinema/Guide.test.tsx) for its timeline and touch scrolling. These checks do not establish real playback, TV input or Sports coverage.
 
 Assembly repeats verification and stages all eleven archives before publishing the local directory. Use a new directory. This command never uploads anything. When intentionally changing a plugin, review the generated catalog diff and update the checked-in catalog with the source change.
 
