@@ -72,6 +72,24 @@ test("phone: a sideways drag moves time and never tunes", async () => {
   looksOnly(app);
 });
 
+for (const scene of ["guide", "home"]) {
+  test(`phone: a press that ends a pan on ${scene} is ignored until the next touch`, async () => {
+    const app = await start(phone);
+    if (scene === "home") await app.press("id:set-home");
+    const row = scene === "home" ? "id:uhf-guide-4" : "role:button[/^Juniper 19/]";
+    const chosen = () => journal(app).filter((entry) => /^(select|menu)/.test(entry)).join();
+    await app.touch([{ id: 1, actions: [{ type: "down", target: row, position: { x: 100, y: 20 } },
+      { type: "move", position: { x: 85, y: 20 } }, { type: "up" }] }]);
+    await app.press("id:set-late");
+    await app.press(row);
+    await app.press("id:set-late");
+    await app.longPress(row);
+    expect(chosen()).toBe("");
+    await app.press(row);
+    expect(chosen()).toMatch(/^select \d+$/);
+  });
+}
+
 test("phone: keys take over from a finger and show the focused channel", async () => {
   const app = await start(phone);
   await app.drag("id:uhf-rows", { x: 0, y: -260 });

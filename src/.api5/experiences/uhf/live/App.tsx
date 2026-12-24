@@ -1,7 +1,7 @@
 // A synthetic host with a long lineup. It windows nine rows around the focus
 // and steps time as Patina does, and draws a stand-in for the video plane under
 // the design. Generated names only. Nothing here tunes.
-import { computed, mount, signal, Text, View, windowSize } from "nsh";
+import { computed, mount, signal, Text, View, type GestureResponderEvent, windowSize } from "nsh";
 import type { Browse, Command, Control, Detail, Guide, Recordings } from "patina-sdk";
 import * as Plugin from "./Plugin";
 
@@ -128,8 +128,12 @@ const SCENES: Record<string, () => void> = {
   first: () => focus.set(0), last: () => focus.set(TOTAL - 1), paint: () => paint.set(paint() + 1),
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
-  cover: () => covered.set(!covered()),
+  cover: () => covered.set(!covered()), late: () => { late = true; },
 };
+// Android can press a row again at the end of a pan, with no new touch. The
+// test driver's press starts a touch, so "late" hides the next one's start.
+let late = false;
+const hideStart = (e: GestureResponderEvent) => { if (late) { late = false; e.stopPropagation(); } };
 
 function Live() {
   const surface = computed(() => page() === "movies" || page() === "movie" || page() === "recordings" ? page() : "guide");
@@ -138,7 +142,7 @@ function Live() {
       width: r.width, height: r.height, backgroundImage: "linear-gradient(to bottom right, #1F7A3A 0%, #E0B021 100%)",
       alignItems: "center", justifyContent: "center" }}>
       <Text style={{ fontSize: 26, fontWeight: "700", color: "#FFFFFF" }}>VIDEO</Text></View> : null; }}
-    <View testID="design" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+    <View testID="design" onTouchStartCapture={hideStart} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
       <Each of={[surface()]}>{(item) => {
         const name = item();
         return name === "guide" ? Plugin.mountedGuide(read)

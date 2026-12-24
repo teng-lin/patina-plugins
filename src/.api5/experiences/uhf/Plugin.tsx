@@ -1,4 +1,4 @@
-import { PanResponder, platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type WheelEvent, windowSize } from "nsh";
+import { PanResponder, platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type GestureResponderEvent, type PressEvent, type WheelEvent, windowSize } from "nsh";
 import { createGuideInput, createTheme, recycledKeys, TimelineRow, TimelineRuler } from "patina-sdk";
 import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
@@ -1795,6 +1795,22 @@ function homeFacts(f: Guide) {
   return {f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef};
 }
 
+// Android still presses a row when the finger that went down on it panned
+// within it. A touch that moved is no choice, until the next touch. A key's or
+// a screen reader's press has no clicks and stays one.
+const panned = { x: 0, y: 0, moved: false };
+const panWatch = {
+  onTouchStartCapture: (e: GestureResponderEvent) => {
+    if (e.touches.length === 1) Object.assign(panned, { x: e.pageX, y: e.pageY, moved: false });
+  },
+  onTouchMoveCapture: (e: GestureResponderEvent) => {
+    if (Math.hypot(e.pageX - panned.x, e.pageY - panned.y) > 10) panned.moved = true;
+  },
+};
+const unlessPanned = (run?: Command) => run && ((e: PressEvent) => {
+  if (!panned.moved || !e.clickCount) run();
+});
+
 const shelfGap = 16;
 // Keep the page, shelf and route mounted. Cards still retire with each offer.
 function mountedHome(read: LiveGuide) {
@@ -1821,7 +1837,7 @@ function mountedHome(read: LiveGuide) {
   const shelfHeight = cardWidth * 0.48 + 80;
   // Only the drawing side differs: a finger drags the cards, a wheel steps them.
   const shelfFrame = (cards: any) => glide ? (
-    <View testID="uhf-shelf" {...glide.pan} panActivation={{ activeOffsetX: 10, failOffsetY: 10 }}
+    <View testID="uhf-shelf" {...glide.pan} {...panWatch} panActivation={{ activeOffsetX: 10, failOffsetY: 10 }}
       onLayout={(e) => glide.measure(e.bounds.size.width)} style={{ height: shelfHeight, overflow: "hidden" }}>
       <View style={{ flexDirection: "row", gap: shelfGap, left: -glide.along() }}>{cards}</View>
       {glideStopper(glide)}
@@ -2208,9 +2224,9 @@ function mountedHome(read: LiveGuide) {
                       gJoin([row.channel, item.title, item.timeSpan]) ||
                       "Unavailable"
                     }
-                    onPress={row.select}
+                    onPress={unlessPanned(row.select)}
                     onContextMenu={row.menu}
-                    onLongPress={row.menu}
+                    onLongPress={unlessPanned(row.menu)}
                     hoverStyle={{ borderColor: "#FFFFFFBB" }}
                     ref={focus.ref}
                     onLayout={focus.onLayout}
@@ -2306,7 +2322,7 @@ function rowTarget(row: GuideItem | undefined, height: number) {
     row.playing ? "Playing" : listing.live ? "Live" : "", next && "Next " + next], ", ");
   return <View accessible role={row.select ? "button" : undefined}
     accessibilityLabel={label || "Unavailable"} accessibilityState={{disabled:!row.select}}
-    onPress={row.select} onContextMenu={row.menu} onLongPress={row.menu}
+    onPress={unlessPanned(row.select)} onContextMenu={row.menu} onLongPress={unlessPanned(row.menu)}
     hoverStyle={row.select ? {backgroundColor:"#FFFFFF16"} : undefined}
     style={{position:"absolute",left:0,right:0,top:0,height}}/>;
 }
@@ -2869,7 +2885,7 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
         <View style={{flex:1,minWidth:0,paddingHorizontal:wide?22:10,gap:8}}>
           {f.rows.length ? gHeading(read, wide, theme, drift, (size) => track.set(size)) : null}
           {glide && f.rows.length ? (
-            <View testID="uhf-rows" {...glide.pan} panActivation={{}} onLayout={(e) => glide.measure(e.bounds.size.height)}
+            <View testID="uhf-rows" {...glide.pan} {...panWatch} panActivation={{}} onLayout={(e) => glide.measure(e.bounds.size.height)}
               style={{flex:1,minHeight:0,overflow:"hidden"}}>
               <View style={{gap:rowGap,flexShrink:0,top:-glide.along()}}>{bands}</View>
               {glideStopper(glide)}
