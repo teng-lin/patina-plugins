@@ -14,6 +14,7 @@ function Host() {
   const cursor = signal(OPENED);
   const home = signal(false);
   const keys = signal(false);
+  const late = signal(false);
   const log = signal<readonly string[]>([]);
   let frames = 0;
   const control = { label: "", focused: false, selected: false, destructive: false };
@@ -57,15 +58,18 @@ function Host() {
   });
   const press: Record<string, () => void> = {
     keys: () => keys.set(true), down: () => read().rowDown?.(), up: () => read().rowUp?.(),
-    later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
+    wheel: () => read().wheelRows?.(1), later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
+    late: () => late.set(!late()),
   };
   return <View style={{ flex: 1 }}>
-    <View style={{ flexDirection: "row", height: 20 }}>
+    {/* One point tall, so the guide has the window it believes it has. */}
+    <View style={{ flexDirection: "row", height: 1 }}>
       {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 40 }} onPress={run} />)}
       <Text testID="place">{"at " + place()}</Text>
       <Text testID="log">{"log:" + log().join("|")}</Text>
     </View>
-    {mountedGuide(read)}
+    {/* "late" presses come after the finger is gone, as Android's do: no touch begins with them. */}
+    <View style={{ flex: 1 }} onTouchStartCapture={late() ? (e) => e.stopPropagation() : undefined}>{mountedGuide(read)}</View>
   </View>;
 }
 mount(Host);
