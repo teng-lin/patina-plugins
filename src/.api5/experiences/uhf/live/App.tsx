@@ -135,6 +135,7 @@ const SCENES: Record<string, () => void> = {
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
   cover: () => covered.set(!covered()), late: () => { late = true; },
+  near: () => cursor.set(19 * 60 + 29),
   rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()),
 };
 // Android can press a row again at the end of a pan, with no new touch. The

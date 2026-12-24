@@ -1,5 +1,5 @@
-import { PanResponder, platform, cleanup, computed, effect, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type GestureResponderEvent, type PressEvent, type WheelEvent, windowSize } from "nsh";
-import { createGuideInput, createTheme, recycledKeys, TimelineRow, TimelineRuler } from "patina-sdk";
+import { PanResponder, platform, cleanup, computed, effect, pixelRatio, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type GestureResponderEvent, type PressEvent, type WheelEvent, windowSize } from "nsh";
+import { createGuideInput, createTheme, recycledKeys } from "patina-sdk";
 import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
 
@@ -271,7 +271,7 @@ function gHeading(read: () => Guide, wide: boolean, theme: TimelineTheme, drift:
             run?.();
           }}
           style={{flexDirection:"row",left:drift()}}>
-          <TimelineRuler theme={theme} time={() => read().time || ""} compact={() => !wide} testID="uhf-ruler" />
+          {airRuler(() => read().time || "", wide, theme)}
         </View>
       </View>
       <View style={{width:menuWidth}} />
@@ -280,6 +280,109 @@ function gHeading(read: () => Guide, wide: boolean, theme: TimelineTheme, drift:
 }
 
 type TimelineTheme = ReturnType<typeof createTheme>;
+
+// Minutes since midnight. Across a date boundary the host prefixes the time.
+function clockMinutes(label: string) {
+  const match = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(label.slice(label.lastIndexOf("·") + 1).trim());
+  if (!match) return;
+  const hour = Number(match[1]), minute = Number(match[2]);
+  const period = match[3]?.toLowerCase();
+  if (minute > 59 || (period ? hour < 1 || hour > 12 : hour > 23)) return;
+  return minute + 60 * (period ? hour % 12 + (period === "pm" ? 12 : 0) : hour);
+}
+
+// One scale for the ruler, the cells and the lines. Offsets count from the
+// guide's time; an unknown clock keeps them but shows no invented times.
+function airScale(time: string, wide: boolean) {
+  const minutes = clockMinutes(time);
+  const lead = (minutes ?? 0) % 30;
+  const span = wide ? 90 : 60;
+  const at = (value: number): `${number}%` => `${100 * value / span}%`;
+  const label = (offset: number) => {
+    if (minutes === undefined) return offset ? "" : time;
+    const value = (minutes - lead + offset) % 1440;
+    return String(Math.floor(value / 60)).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0");
+  };
+  const clip = (part?: GuideItem["next"], floor = 0) => {
+    const a = part?.startOffsetMinutes, b = part?.endOffsetMinutes;
+    if (!part?.title.trim() || a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) return;
+    const start = Math.max(floor, a + lead), end = Math.min(span, b + lead);
+    return end > start ? { start, end, title: part.title, time: part.timeSpan } : undefined;
+  };
+  return { lead, at, label, clip, halves: Array.from({ length: span / 30 }, (_, i) => i * 30) };
+}
+
+const nowColor = "#FF4767";
+// Whole device pixels: the host rounds a frame's edges to them, so a line this
+// wide has the same width and sharp edges wherever it falls.
+const devicePixels = (points: number) => Math.max(1, Math.round(points * pixelRatio())) / pixelRatio();
+
+function airRuler(time: () => string, wide: boolean, theme: TimelineTheme) {
+  const scale = computed(() => airScale(time(), wide));
+  const dot = 7;
+  return <View testID="uhf-ruler" style={{flex:1,minWidth:0,height:theme().bodySize+12,pointerEvents:"none",overflow:"hidden"}}>
+    {() => scale().halves.map((offset, i) => <View testID={"uhf-ruler-tick-"+i}
+      style={{position:"absolute",top:0,left:scale().at(offset),width:scale().at(30)}}>
+      <Text style={{color:theme().text,fontSize:theme().bodySize,fontWeight:"600",numberOfLines:1,textOverflow:"ellipsis"}}>{scale().label(offset)}</Text>
+    </View>)}
+    <View testID="uhf-ruler-cursor" style={{position:"absolute",bottom:0,height:dot,width:dot,borderRadius:dot/2,
+      left:scale().at(scale().lead),marginLeft:scale().lead?(devicePixels(2)-dot)/2:0,backgroundColor:nowColor}} />
+  </View>;
+}
+
+// The lines run over every row and the gaps between them, above the cells.
+function airLines(time: () => string, wide: boolean, drift: () => number) {
+  const scale = computed(() => airScale(time(), wide));
+  // A half hour this close to the guide's time would look like a second line.
+  const halves = computed(() => scale().halves.filter(offset => Math.abs(offset - scale().lead) > 2));
+  return <View testID="uhf-lines" accessibilityElementsHidden style={{position:"absolute",top:0,bottom:0,
+    left:stationWidth(wide)+columnGap,right:menuWidth+columnGap,overflow:"hidden",pointerEvents:"none"}}>
+    <View style={{flex:1,left:drift()}}>
+      {() => halves().map(offset => <View testID={"uhf-line-"+offset} style={{position:"absolute",top:0,bottom:0,
+        width:devicePixels(1),left:scale().at(offset),backgroundColor:"#FFFFFF2E"}} />)}
+      <View testID="uhf-now-line" style={{position:"absolute",top:0,bottom:0,
+        width:devicePixels(2),left:scale().at(scale().lead),backgroundColor:nowColor}} />
+    </View>
+  </View>;
+}
+
+// Visual only: the enclosing row owns the selection and its label.
+function airCells(row: () => GuideItem | undefined, index: number, time: () => string, wide: boolean, theme: TimelineTheme) {
+  const scale = computed(() => airScale(time(), wide));
+  const focused = computed(() => !!row()?.focused);
+  const text = {numberOfLines:1,textOverflow:"ellipsis"} as const;
+  const cell = (kind: "current" | "next", part: ReturnType<ReturnType<typeof airScale>["clip"]>) => {
+    if (!part) return null;
+    const length = part.end - part.start;
+    const picked = () => kind === "current" && focused();
+    return <View testID={"uhf-airtime-"+index+"-"+kind} style={{position:"absolute",top:5,bottom:5,left:scale().at(part.start),
+      width:scale().at(length),paddingRight:2}}>
+      <View style={{flex:1,overflow:"hidden",justifyContent:"center",borderRadius:4,backgroundColor:picked()?theme().accent:theme().surface}}>
+        {length >= 8 ? <Text style={{...text,marginHorizontal:theme().gap,color:picked()?theme().onAccent:theme().text,
+          fontSize:theme().bodySize,fontWeight:"600"}}>{part.title}</Text> : null}
+        {length >= 15 && wide && part.time ? <Text style={{...text,marginHorizontal:theme().gap,
+          color:picked()?theme().onAccent:theme().muted,fontSize:theme().bodySize}}>{part.time}</Text> : null}
+      </View>
+    </View>;
+  };
+  return <View testID={"uhf-airtime-"+index} style={{flex:1,minWidth:0,justifyContent:"center"}}>
+    {() => {
+      const item = row();
+      if (!item) return null;
+      const title = item.state === "title";
+      const current = title ? scale().clip(item) : undefined;
+      // Keep gaps. Shorten only a real overlap.
+      const next = scale().clip(item.next, current?.end);
+      const untimed = title && item.startOffsetMinutes === undefined && item.endOffsetMinutes === undefined && item.title.trim();
+      return <>
+        {cell("current", current)}
+        {cell("next", next)}
+        {!current && !next ? <Text style={{...text,marginHorizontal:theme().gap,fontSize:theme().bodySize,
+          color:theme().muted}}>{untimed || "Schedule unavailable"}</Text> : null}
+      </>;
+    }}
+  </View>;
+}
 function timelineTheme(wide: boolean): TimelineTheme {
   return createTheme(
     () => ({ background: "#101015", text: gText, muted: "#C1C1CF", accent: gText }),
@@ -1772,7 +1875,7 @@ function homeFacts(f: Guide) {
   const wide = width - f.columnsWidth >= 820;
   const current = f.rows.find((row) => row.focused);
   const nav = f.navigation ?? [];
-  const cardWidth = wide ? Math.min(270, Math.max(146, width * 0.14)) : 142;
+  const cardWidth = wide ? Math.round(Math.min(270, Math.max(146, width * 0.14))) : 142;
   const short = height < 610;
   const heroHeight = short ? 148 : wide ? Math.max(240, height * 0.57) : Math.max(216, Math.min(540, height * 0.41));
   const listing = gListing(current);
@@ -1800,7 +1903,7 @@ function homeFacts(f: Guide) {
   const room = height - 36 - 24 - 30 - 2 * head;
   const gap = room / entries >= 49 ? 5 : 2;
   const row = Math.max(44, Math.min(width * 0.034, room / entries - gap));
-  const menu = {head, gap, row, text: Math.max(16, Math.min(width * 0.0137, row * 0.42))};
+  const menu = {head, gap, row, text: Math.max(16, Math.min(18, row * 0.42))};
   return {menu,f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef};
 }
 
@@ -1830,16 +1933,25 @@ function mountedHome(read: LiveGuide) {
   // A touch repaint must neither reset the page nor reveal the shelf through it.
   const native = byTouch();
   const follow = (f: Guide) => !native || f.keys || f === first;
+  // The shelf moves by whole cards, so its first card is never cut off beside
+  // the menu. The room left after the last card lets the end stop there too.
+  const pitch = cardWidth + 6 + shelfGap;
+  const shelfWidth = signal(0);
+  const cardsShown = () => Math.max(1, Math.floor((shelfWidth() + shelfGap) / pitch));
+  const endRoom = () => Math.max(0, shelfWidth() + shelfGap - cardsShown() * pitch);
+  const leading = (f: Guide) => Math.max(0, f.rows.findIndex(row => row.focused) + 1 - cardsShown());
   effect(() => {
-    if (!follow(read())) return;
+    const f = read();
+    const x = leading(f) * pitch;
+    if (!follow(f)) return;
     page?.scrollTo({y:0,animated:false});
-    shelf?.scrollTo({x:0,animated:false});
+    shelf?.scrollTo({x,animated:false});
   });
-  const glide = native ? createGlide(read, "x", () => cardWidth + 6 + shelfGap) : undefined;
+  const glide = native ? createGlide(read, "x", () => pitch) : undefined;
   const wheel = shelfWheel(read);
   // Home has no picture: the page covers the player, so the menu has the whole
   // height. The one video surface stays where it is, playing behind the page.
-  const navWidth = () => Math.max(220, Math.min(340, windowSize().width * 0.22));
+  const navWidth = () => Math.max(212, Math.min(256, windowSize().width * 0.18));
   const shelfHeight = cardWidth * 0.48 + 80;
   // Only the drawing side differs: a finger drags the cards, a wheel steps them.
   const shelfFrame = (cards: any) => glide ? (
@@ -1849,9 +1961,9 @@ function mountedHome(read: LiveGuide) {
       {glideStopper(glide)}
     </View>
   ) : (
-    <View testID="uhf-shelf" onWheel={wheel}>
+    <View testID="uhf-shelf" onWheel={wheel} onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
       <Scroll horizontal scrollable={false} ref={(node) => { shelf = node; }} style={{ height: shelfHeight }}
-        contentStyle={{ flexDirection: "row", gap: shelfGap }}>{cards}</Scroll>
+        contentStyle={{ flexDirection: "row", gap: shelfGap, paddingRight: endRoom() }}>{cards}</Scroll>
     </View>
   );
   const part = (draw: (h: ReturnType<typeof homeFacts>) => any) => () => draw(homeFacts(read()));
@@ -2041,7 +2153,7 @@ function mountedHome(read: LiveGuide) {
 </>)}
       <Scroll
         ref={(node) => { page = node; }}
-        style={{ flex: 1, minHeight: 0 }}
+        style={{ flex: 1, minWidth: 0, minHeight: 0 }}
         contentStyle={{ padding: wide ? 18 : 10, paddingLeft: wide ? 32 : 10 }}
       >
           <View style={{ flex: 1, minWidth: 0, gap: short ? 8 : 12 }}>
@@ -2219,7 +2331,15 @@ function mountedHome(read: LiveGuide) {
             {shelfFrame(<>
               {part(({f,browsingMenu}) => f.rows.map((row, n) => {
                 const item = gListing(row);
-                const focus = gReveal(row.focused && !browsingMenu && follow(f));
+                const focused = row.focused && !browsingMenu;
+                let card: ViewRef | null = null;
+                // New cards have no measured place yet, so the leading
+                // one aligns itself once it is laid out. A finger moves them itself.
+                const settle = () => {
+                  if (!follow(f)) return;
+                  if (native ? focused : n === untracked(() => leading(f)))
+                    card?.reveal({horizontal:native?"nearest":"start",vertical:"nearest",animated:false});
+                };
                 return (
                   <View
                     testID={"uhf-guide-" + n}
@@ -2233,8 +2353,8 @@ function mountedHome(read: LiveGuide) {
                     onContextMenu={row.menu}
                     onLongPress={unlessPanned(row.menu)}
                     hoverStyle={{ borderColor: "#FFFFFFBB" }}
-                    ref={focus.ref}
-                    onLayout={focus.onLayout}
+                    ref={(node) => { card = node; }}
+                    onLayout={settle}
                     style={{
                       width: cardWidth + 6,
                       borderRadius: 15,
@@ -2399,10 +2519,10 @@ function liveRow(place: () => Place, wide: boolean, cursor: () => string | undef
       <View accessibilityElementsHidden style={{flex:1,flexDirection:"row",alignItems:"center",gap:columnGap,pointerEvents:"none"}}>
         {liveTile(row,width,height,logo)}
         <View testID={focused() ? "uhf-guide-focus" : undefined} style={{flex:1,minWidth:0,height,overflow:"hidden",borderRadius:10,
-          backgroundColor:"#17171E",borderWidth:2,borderColor:focused()?gText:"transparent"}}>
-          <View style={{flex:1,left:drift()}}>
-            <TimelineRow theme={theme} time={time} compact={() => !wide} row={row} testID={"uhf-airtime-"+place().index} />
-          </View>
+          backgroundColor:"#17171E"}}>
+          <View style={{flex:1,left:drift()}}>{airCells(row,place().index,time,wide,theme)}</View>
+          {/* Laid over the row: a border of its own would shift the times. */}
+          <View style={{...mFill,borderRadius:10,borderWidth:2,borderColor:focused()?gText:"transparent"}} />
         </View>
       </View>
       <Each of={[place()]} key={(p: Place)=>p.offer}>{p=>rowTarget(p().row,height)}</Each>
@@ -2903,6 +3023,7 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
   const drift = () => glide?.drift() ?? 0;
   const input = createGuideInput(read);
   const bands = liveBands(read, wide, theme, drift);
+  const lines = f.rows.length ? airLines(() => read().time || "", wide, drift) : null;
   const back = () => { const f: Routed = read(); return f.home && (f.pageRoute ?? f.home); };
   const canGoBack = computed(() => !!back());
   const notes = <>
@@ -2932,12 +3053,12 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
           {glide && f.rows.length ? (
             <View testID="uhf-rows" {...glide.pan} {...panWatch} panActivation={{}} onLayout={(e) => glide.measure(e.bounds.size.height)}
               style={{flex:1,minHeight:0,overflow:"hidden"}}>
-              <View style={{gap:rowGap,flexShrink:0,top:-glide.along()}}>{bands}</View>
+              <View style={{gap:rowGap,flexShrink:0,top:-glide.along()}}>{bands}{lines}</View>
               {glideStopper(glide)}
             </View>
           ) : (
             <Scroll testID="uhf-rows" scrollable={input.scrollable()} style={{flex:1,minHeight:0}} contentStyle={{gap:rowGap,paddingBottom:14}}>
-              <View onWheel={input.wheel()} style={{gap:rowGap,flexShrink:0}}>{bands}</View>
+              <View onWheel={input.wheel()} style={{gap:rowGap,flexShrink:0}}>{bands}{lines}</View>
               {notes}
             </Scroll>
           )}

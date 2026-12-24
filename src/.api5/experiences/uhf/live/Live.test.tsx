@@ -219,3 +219,46 @@ test("Sports gets the same rail", async () => {
   await app.press("id:uhf-rail-1");
   expect(journal(app).at(-1)).toBe("hub Live TV");
 });
+
+const shownRows = (app: App) => Array.from({ length: 9 }, (_, n) => "id:uhf-guide-" + n)
+  .filter((id) => app.count(id)).map((id) => app.layout(id)!);
+
+// 1542x1060 is a 1928x1325 window on a display scaled to 125%.
+for (const [width, height] of [[1280, 720], [1464, 900], [1542, 1060], [1928, 1325]]) {
+  test(`${width}x${height}: one line marks the guide's time through every row, above the cells`, async () => {
+    const app = await start({ width, height, platform: "linux" });
+    const boxes = shownRows(app);
+    const line = app.layout("id:uhf-now-line")!;
+    expect(line.y <= Math.min(...boxes.map((b) => b.y))).toBe(true);
+    expect(line.y + line.height >= Math.max(...boxes.map((b) => b.y + b.height))).toBe(true);
+    const dot = app.layout("id:uhf-ruler-cursor")!;
+    expect(Math.abs(dot.x + dot.width / 2 - line.x - line.width / 2) <= 1).toBe(true);
+    // The ruler, the lines and the cells share one scale.
+    for (const offset of [30, 60])
+      expect(app.layout("id:uhf-line-" + offset)!.x).toBe(app.layout("id:uhf-ruler-tick-" + offset / 30)!.x);
+  });
+
+  test(`${width}x${height}: no half-hour line doubles the time line`, async () => {
+    const app = await start({ width, height, platform: "linux" });
+    await app.press("id:set-near");
+    const now = app.layout("id:uhf-now-line")!.x;
+    expect(app.count("id:uhf-line-30")).toBe(0);
+    expect(app.layout("id:uhf-line-60")!.x - now > 40).toBe(true);
+  });
+
+  test(`${width}x${height}: Home's shelf always starts with a whole card, clear of a narrow menu`, async () => {
+    const app = await start({ width, height, platform: "linux" });
+    await app.press("id:set-home");
+    const menu = app.layout("id:uhf-home-reset")!;
+    for (const scene of ["first", "twelve", "last"]) {
+      await app.press("id:set-" + scene);
+      const shelf = app.layout("id:uhf-shelf")!;
+      expect(shelf.x > menu.x + menu.width).toBe(true);
+      const cut = shownRows(app).filter((c) => c.x < shelf.x - 0.5 && c.x + c.width > shelf.x + 0.5);
+      expect(scene + " cut " + cut.length).toBe(scene + " cut 0");
+      const focus = app.layout("id:uhf-home-focus")!;
+      expect(focus.x >= shelf.x && focus.x + focus.width <= shelf.x + shelf.width + 0.5).toBe(true);
+    }
+    expect(menu.x + menu.width <= 280).toBe(true);
+  });
+}
