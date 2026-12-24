@@ -1,0 +1,69 @@
+name: Guide gallery
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['guides-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: teng-lin/patina-iptv
+          ref: 835406c992232f2e0cd1185685b994ab873721dc
+          sparse-checkout: tools/screen-sdk/kit
+          path: .build/player
+          persist-credentials: false
+      - run: tools/install-nsh.sh
+      - name: Install the compiler pinned by NSH
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.0.2.tgz -o compiler.tgz
+          test "$(openssl dgst -sha512 -binary compiler.tgz | openssl base64 -A)" = 'EYdf2cNg7rgCWJnxCdJ+F3V39O8ihb37eHAu1LK8oAFizgTQbPOK7zHHXbPt8rX24COqODXeI3sIf0fCXG7H/A=='
+          tar -xzf compiler.tgz --no-same-owner
+          echo "NSH_TSC=$PWD/package/lib/tsc" >> "$GITHUB_ENV"
+      - name: Test, assemble and verify each archive against the reviewed catalog
+        run: |
+          export PATINA_KIT="$PWD/.build/player/tools/screen-sdk/kit"
+          python3 -B -m unittest discover -s src
+          python3 -B src/guides.py assemble assets
+          cmp src/guides.json assets/guides.json
+          for zip in assets/*.zip; do
+            name=$(basename "$zip" .zip)
+            python3 -B src/verify_guide.py src/guides.json "$name" "$zip" "$RUNNER_TEMP/verified-$name"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: guide-packages
+          path: assets/
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/guides-v')
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: guide-packages
+          path: assets
+      - name: Stage a draft for maintainer review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/guides.json assets/*.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --title "Patina guides $GITHUB_REF_NAME" \
+            --notes "Experimental API 5 plugins for trusted desktop development builds. See src/README.md and src/guides.json at this tag for verification and setup."
