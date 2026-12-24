@@ -168,14 +168,11 @@ function gRuler(read: () => Guide, wide: boolean, width?: (points: number) => vo
   </View>;
 }
 function gNavigation(f: Guide, wide: boolean, home: Command) {
-  const rows = f.navigation ?? [];
   return <View style={{flexDirection:"row",height:58,flexShrink:0,alignItems:"center",gap:8,paddingHorizontal:wide?24:10}}>
     {gPill(f.compact?"cinema-home-open":"cinema-home-reset", "Home", home, {selected:!f.compact})}
     <Scroll testID="cinema-top-navigation" horizontal style={{flex:1,height:54}}
       contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
-      {rows.map((item,i)=>gPill("cinema-nav-"+i,item.label,item.selected
-        ? (f.compact ? f.now.run : f.toggleLayout)
-        : item.run,gSection(f,i,!!f.compact && item.selected)))}
+      {drawPills(navPills(f,()=>f.compact ? f.now.run : f.toggleLayout))}
     </Scroll>
   </View>;
 }
@@ -309,19 +306,6 @@ function gShelf(first: Guide, wide: boolean, read?: GuideRead) {
   </Scroll>
 }
 
-function gToolPills(f: Guide) {
-  const current = f.rows.find(row=>row.focused);
-  const {preview} = f;
-  const canOpen = preview.playing && preview.open;
-  return [
-    gPill("cinema-guide-groups",f.columnsOpen?"Close groups":"Groups  ▾",f.columnsOpen?f.closeColumns:f.groups.run,{selected:f.columnsOpen}),
-    gControl("cinema-guide-now",f.now,"Now"),
-    f.compact && canOpen?gPill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}):null,
-    f.allChannels?gControl("cinema-schedule-all",f.allChannels,"All channels"):null,
-    f.favorites?gControl("cinema-home-favorites",f.favorites,"Favorites"):null,
-    !current?gControl("cinema-guide-menu",f.menu,"Menu"):null,
-  ];
-}
 function gStrip(...parts: any[]) {
   return <View {...panWatch()} style={{height:54,flexShrink:0}}>
     <Scroll horizontal style={{height:54}} contentStyle={{flexDirection:"row",alignItems:"center",gap:7}}>{parts}</Scroll>
@@ -448,7 +432,7 @@ function mountedBand(item: () => Place, index: () => number, wide: boolean, heig
 function chromePill(id: string, label: string, run?: Command, state?: Partial<Control>, name = label) {
   const { focused = false, selected = false, destructive = false } = state ?? {};
   const white = focused || selected;
-  return { id, label, run, name, focused, selected,
+  return { id, label, run, name, focused, selected, destructive,
     background: white ? "#68EFCB" : gSurface,
     color: white ? gInk : destructive ? gLive : run ? gText : gMuted };
 }
@@ -484,23 +468,35 @@ function chromeList(stamps: () => readonly GuideStamp[], keys: () => boolean, pr
   }}</Each>;
 }
 
-function chromeTools(f: Guide) {
-  const gPill = chromePill;
-  const gControl = (id: string, c: Control, fallback: string) =>
-    chromePill(id,c.label || (c.run ? fallback : ""),c.run,c);
-
-  const current = f.rows.find(row=>row.focused);
-  const {preview} = f;
-  const canOpen = preview.playing && preview.open;
-  return [
-    gPill("cinema-guide-groups",f.columnsOpen?"Close groups":"Groups  ▾",f.columnsOpen?f.closeColumns:f.groups.run,{selected:f.columnsOpen}),
-    gControl("cinema-guide-now",f.now,"Now"),
-    f.compact && canOpen?gPill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}):null,
-    f.allChannels?gControl("cinema-schedule-all",f.allChannels,"All channels"):null,
-    f.favorites?gControl("cinema-home-favorites",f.favorites,"Favorites"):null,
-    !current?gControl("cinema-guide-menu",f.menu,"Menu"):null,
-  ];
+const chromeControl = (id: string, c: Control, fallback: string) =>
+  chromePill(id,c.label || (c.run ? fallback : ""),c.run,c);
+// Every button around the rows, in the order it is drawn. Both pages draw these.
+function navPills(f: Guide, here: (item: NonNullable<Guide["navigation"]>[number]) => Command | undefined): Pill[] {
+  return (f.navigation ?? []).map((item,i)=>chromePill("cinema-nav-"+i,item.label,item.selected ? here(item) : item.run,
+    gSection(f,i,!!f.compact && item.selected)));
 }
+function previewPill(f: Guide) {
+  const {preview} = f;
+  return preview.playing && preview.open
+    ? chromePill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}) : null;
+}
+function chromeTools(f: Guide): Pill[] {
+  const current = f.rows.find(row=>row.focused);
+  return [
+    chromePill("cinema-guide-groups",f.columnsOpen?"Close groups":"Groups  ▾",f.columnsOpen?f.closeColumns:f.groups.run,{selected:f.columnsOpen}),
+    chromeControl("cinema-guide-now",f.now,"Now"),
+    f.compact ? previewPill(f) : null,
+    f.allChannels?chromeControl("cinema-schedule-all",f.allChannels,"All channels"):null,
+    f.favorites?chromeControl("cinema-home-favorites",f.favorites,"Favorites"):null,
+    !current?chromeControl("cinema-guide-menu",f.menu,"Menu"):null,
+  ].filter((p): p is Pill => !!p?.label);
+}
+const watchPill = (f: Guide, run?: Press) => {
+  const current = f.rows.find(row=>row.focused);
+  return current?.select ? gPill("cinema-home-play",current.live?"Watch live":"Open",run,{selected:!f.preview.focused}) : null;
+};
+const drawPills = (pills: readonly (Pill|null)[]) => pills.map(p=>p &&
+  gPill(p.id,p.label,p.run,{focused:p.focused,selected:p.selected,destructive:p.destructive},p.name));
 
 // The host sends the rows around its place, never the whole list. Wheels and
 // the D-pad move that place. A finger scrolls the page natively, and the place
@@ -704,8 +700,7 @@ function mountedTimeline(read: GuideRead, wide: boolean) {
       {chromeList(stamps,keys,home)}
       <Scroll testID="cinema-top-navigation" horizontal style={{flex:1,height:54}}
         contentStyle={{flexDirection:"row",gap:8,alignItems:"center"}}>
-        {chromeList(stamps,keys,f=>(f.navigation ?? []).map((item,i)=>
-          chromePill("cinema-nav-"+i,item.label,item.selected ? f.now.run : item.run,gSection(f,i,item.selected))))}
+        {chromeList(stamps,keys,f=>navPills(f,()=>f.now.run))}
       </Scroll>
     </View>
     <View style={{flex:1,minHeight:0,marginLeft:read().columnsWidth,paddingHorizontal:wide?24:10,paddingTop:10,gap:8}}>
@@ -817,10 +812,7 @@ function mountedHome(read: GuideRead, wide: boolean, spot: Spot) {
     return draw(f, f.rows.find(row=>row.focused));
   };
   const actions = [
-    part((f,current)=>[
-      f.preview.playing && f.preview.open?gPill("cinema-guide-preview","Return to player",f.preview.open,{selected:f.preview.focused}):null,
-      current?.select?gPill("cinema-home-play",current.live?"Watch live":"Open",unlessPanned(current.select),{selected:!f.preview.focused}):null,
-    ]),
+    part((f,current)=>[...drawPills([previewPill(f)]), watchPill(f,unlessPanned(current?.select))]),
     routeButton(read,f=>f.toggleLayout,(run,keys)=>gPill("cinema-home-guide","TV Guide",run,undefined,"TV Guide",keys)),
     part((_,current)=>gStep("cinema-home-options","Options",unlessPanned(current?.menu))),
   ];
@@ -846,7 +838,7 @@ function mountedHome(read: GuideRead, wide: boolean, spot: Spot) {
         {part(f=>gLine(gJoin([f.groups.label,f.time]),17,gText))}
         {gShelf(first,wide,read)}
       </View> : null}
-      {hero ? gStrip(part(f=>gToolPills(f))) : gStrip(...actions,part(f=>gToolPills(f)))}
+      {hero ? gStrip(part(f=>drawPills(chromeTools(f)))) : gStrip(...actions,part(f=>drawPills(chromeTools(f))))}
       {rows.ruler}
       <Scroll ref={(node)=>{page=node}} testID="cinema-home-scroll" onScroll={rows.onScroll} contentOffset={rows.start}
         scrollable={rows.scrollable()} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
@@ -870,7 +862,6 @@ function gEmpty(f: Guide) {
 
 // One whole frame: under a menu, and for a host that mounts no guide.
 function renderGuide(f: Guide, spot?: Spot) {
-  const { preview }=f;
   const current=f.rows.find(row=>row.focused);
   const width=windowSize().width-f.columnsWidth;
   const wide=width>=720 && windowSize().height>=480;
@@ -883,8 +874,7 @@ function renderGuide(f: Guide, spot?: Spot) {
   };
   const {hero, shelf, detail}=f.compact?{hero:0,shelf:0,detail:false}:homeFrame(wide);
   const actions=f.compact||f.covered?[]:[
-    preview.playing && preview.open?gPill("cinema-guide-preview","Return to player",preview.open,{selected:preview.focused}):null,
-    current?.select?gPill("cinema-home-play",current.live?"Watch live":"Open",unlessPanned(current.select),{selected:!preview.focused}):null,
+    ...drawPills([previewPill(f)]), watchPill(f,unlessPanned(current?.select)),
     gStep("cinema-home-guide","TV Guide",f.toggleLayout),
     gStep("cinema-home-options","Options",unlessPanned(current?.menu)),
   ];
@@ -913,7 +903,7 @@ function renderGuide(f: Guide, spot?: Spot) {
           {gLine(gJoin([f.groups.label,f.time]),17,gText)}{gShelf(f,wide)}
         </View>:null}
       {!hero && gFocusLine() ? gFocusText(f.covered?"":gFocus(f)) : null}
-      {hero ? gStrip(gToolPills(f)) : gStrip(...actions,gToolPills(f))}
+      {hero ? gStrip(drawPills(chromeTools(f))) : gStrip(...actions,drawPills(chromeTools(f)))}
       {gRuler(()=>f,wide)}
       <Scroll ref={(node)=>{page=node}} contentOffset={{y:f.compact?0:untracked(()=>spot?.at?.(f) ?? 0)*(gFilledRow(wide,false)+8)}} style={{flex:1,minHeight:0}} contentStyle={{paddingBottom:8}}>
         {gBands(f,wide)}
