@@ -20,7 +20,7 @@
     {
       "id": "lab.uhf",
       "api": 5,
-      "sha256": "6cb27d96cb360d97b4d5f7a6f6ed481450d8bec413ae1adec26f77d5b2648878",
+      "sha256": "fbe74054feac2543d976f8e4827ac2c3272e975b089a26efc9424666ba8429e4",
       "name": "UHF",
       "screens": [
         "guide",
@@ -29,8 +29,8 @@
         "recordings"
       ],
       "file": "uhf.zip",
-      "bytes": 126956,
-      "archiveSha256": "c8f98e3be086449e026ede2863304d2d257e9ea14221ce88d03b47656a938db4"
+      "bytes": 127207,
+      "archiveSha256": "1343dfb67eac4d1694de6ab12da0c424a5fdecff8f55ff00994fb2c381a5b4f7"
     },
     {
       "id": "lab.harbor",
@@ -135,7 +135,7 @@
     {
       "id": "lab.uhf-news",
       "api": 5,
-      "sha256": "ee2242520022dbb9fac5dba9719a7c39a3c2817de010798f6f54eb4a1f07ec75",
+      "sha256": "345eefd76c116632909ee11b509abb706039713d4b3a87e89ee86676d436fe79",
       "name": "UHF-News",
       "screens": [
         "guide",
@@ -145,8 +145,8 @@
         "news"
       ],
       "file": "uhf-news.zip",
-      "bytes": 165428,
-      "archiveSha256": "f204d5f27de612086d75753d1963c5d47164db03f273e94b21a3360c24cebaea"
+      "bytes": 165679,
+      "archiveSha256": "674a63e83d986cd57da0fa72943e8f8685ba20629859e13509b5462e3b6c9c2d"
     }
   ]
 }
