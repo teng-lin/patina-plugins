@@ -131,3 +131,142 @@ test("a press on a row opens that station once", async () => {
     expect(log(app).slice(before.length).replace("|", "")).toBe("TUNE 1");
   }
 });
+
+// Every shape Home takes: a desk, a television, a tablet and phones both ways up.
+const windows = [
+  ["linux", 1280, 720], ["linux", 1280, 800], ["linux", 1920, 1080], ["android", 960, 540], ["ios", 1024, 768],
+  ["ios", 390, 844], ["ios", 390, 720], ["ios", 375, 667], ["android", 844, 390], ["android", 640, 360], ["ios", 568, 320],
+] as const;
+const PINNED = ["cinema-top-navigation", "cinema-guide-now", "cinema-ruler", "cinema-home-scroll"];
+const shape = (app: App) => PINNED.map((id) => Math.round(app.layout("id:" + id)?.y ?? -1));
+const inView = (app: App, station: number) => {
+  const page = box(app, "cinema-home-scroll"), name = app.layout("id:cinema-rows >> text:Station " + station)!;
+  return name.y >= page.y - 1 && name.y + name.height <= page.y + page.height + 1;
+};
+
+for (const [platform, width, height] of windows) {
+  const home = async () => {
+    const app = await open("./App.tsx", { width, height, platform, clock: { time } });
+    await app.press("id:do-home");
+    return app;
+  };
+  test(`${width}x${height}: only the rows move under keys and ${platform === "linux" ? "a wheel" : "a finger"}`, async () => {
+    const touch = platform !== "linux";
+    const app = await home();
+    const top = shape(app), page = box(app, "cinema-home-scroll");
+    expect(top[2]! < top[3]!).toBe(true);
+    // The rows end with the window, and at least two of them show in full.
+    near(page.y + page.height, height);
+    const pitch = box(app, "cinema-guide-1").y - box(app, "cinema-guide-0").y;
+    expect(page.height >= (height < 345 ? 2 : height < 480 ? 2.2 : 2.4) * pitch).toBe(true);
+    if (touch) {
+      for (let i = 0; i < 8; i++) await app.drag("id:cinema-home-scroll", { y: -100 });
+      expect(place(app) > 3).toBe(true);
+    } else {
+      for (let i = 0; i < 8; i++) await app.press("id:do-wheel");
+      expect(place(app) > 3).toBe(true);
+      expect(inView(app, place(app))).toBe(true);
+    }
+    expect(shape(app)).toEqual(top);
+    await app.press("id:do-keys");
+    for (let i = 0; i < 20; i++) {
+      await app.press("id:do-down");
+      expect(inView(app, place(app))).toBe(true);
+    }
+    expect(shape(app)).toEqual(top);
+    for (let i = 0; i < 40; i++) await app.press("id:do-up");
+    expect(place(app)).toBe(0);
+    expect(inView(app, 0)).toBe(true);
+    expect(shape(app)).toEqual(top);
+    silent(app);
+  });
+}
+
+test("a phone turned on its side makes room for its rows again", async () => {
+  const app = await phone();
+  await app.press("id:do-home");
+  expect(app.count("id:cinema-live-home")).toBe(1);
+  await app.setViewport(720, 390);
+  expect(app.count("id:cinema-live-home")).toBe(0);
+  const page = box(app, "cinema-home-scroll");
+  near(page.y + page.height, 390);
+  expect(page.height > 160).toBe(true);
+  await app.setViewport(390, 720);
+  expect(app.count("id:cinema-live-home")).toBe(1);
+  silent(app);
+});
+
+test("a pan that Android ends with a press neither tunes nor opens a menu", async () => {
+  // The harness cancels a pressed row that pans. Android does not, so its press
+  // and long press are sent here on their own, after the finger has panned.
+  for (const page of ["guide", "home"]) {
+    const app = await open("./App.tsx", { width: 390, height: 844, platform: "android", clock: { time } });
+    if (page === "home") await app.press("id:do-home");
+    const row = "id:cinema-guide-1 >> role:button", pill = "id:cinema-guide-1-menu";
+    const before = log(app);
+    await app.drag("id:cinema-guide-1", { x: -40, y: 2 });
+    await app.press("id:do-late");
+    await app.press(row);
+    await app.longPress(row);
+    await app.press(pill);
+    await app.press("id:do-late");
+    expect(log(app)).toBe(before);
+    // Home's cards and buttons stand in no vertical scroll that would take the finger.
+    if (page === "home") for (const at of ["cinema-channel-1", "cinema-home-play", "cinema-home-options"]) {
+      await app.drag("id:" + at, { x: 2, y: -40 });
+      await app.press("id:do-late");
+      await app.press("id:" + at);
+      await app.longPress("id:" + at);
+      await app.press("id:do-late");
+      expect(log(app)).toBe(before);
+    }
+    // The next finger is a choice again.
+    await app.press(row);
+    expect(log(app).slice(before.length).replace("|", "")).toBe("TUNE 1");
+    await app.longPress(row);
+    expect(log(app)).toContain("menu 1");
+  }
+});
+
+test("a pan on the landscape phone's buttons is no choice", async () => {
+  const app = await open("./App.tsx", { width: 844, height: 390, platform: "android", clock: { time } });
+  await app.press("id:do-home");
+  await app.drag("id:cinema-home-play", { x: 2, y: -30 });
+  await app.press("id:do-late");
+  await app.press("id:cinema-home-play");
+  await app.press("id:cinema-home-options");
+  await app.press("id:do-late");
+  expect(log(app)).toBe("");
+  await app.press("id:cinema-home-play");
+  expect(log(app)).toBe("TUNE 0");
+});
+
+test("Home's button leaves the rows at their station", async () => {
+  const app = await open("./App.tsx", { width: 390, height: 844, platform: "ios", clock: { time } });
+  await app.press("id:do-end");
+  await app.press("id:do-home");
+  const station = place(app);
+  await app.press("role:button[Home]");
+  await app.wait(100);
+  expect(log(app)).toBe("now");
+  expect(place(app)).toBe(station);
+});
+
+test("rows stay where they are when a menu opens and closes", async () => {
+  for (const platform of ["linux", "ios"] as const) {
+    const app = await open("./App.tsx", platform === "ios"
+      ? { width: 390, height: 844, platform, clock: { time } } : { width: 1280, height: 720, platform, clock: { time } });
+    await app.press("id:do-home");
+    if (platform === "ios") for (let i = 0; i < 5; i++) await app.drag("id:cinema-home-scroll", { y: -100 });
+    else for (let i = 0; i < 8; i++) await app.press("id:do-wheel");
+    const station = place(app), y = () => Math.round(app.layout("id:guide-row >> text:Station " + station)!.y);
+    const before = y(), ruler = box(app, "cinema-ruler").y;
+    for (let i = 0; i < 2; i++) {
+      await app.press("id:do-cover");
+      near(y(), before);
+      near(box(app, "cinema-ruler").y, ruler);
+    }
+    expect(place(app)).toBe(station);
+    silent(app);
+  }
+});
