@@ -35,6 +35,12 @@ def verify(kit, name, output):
             (project / "App.test.tsx").write_text(timeline)
             subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
                             project / "timeline-view"], check=True)
+            live = source / "live"
+            if live.is_dir():
+                shutil.copyfile(live / "App.tsx", project / "App.tsx")
+                shutil.copyfile(live / "Live.test.tsx", project / "App.test.tsx")
+                subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
+                                project / "live-view"], check=True)
         # An experience can bring journeys of its own beside its plugin.
         if (source / "Guide.tsx").is_file():
             shutil.copyfile(source / "Guide.tsx", project / "App.tsx")
