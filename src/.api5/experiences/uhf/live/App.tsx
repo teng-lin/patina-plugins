@@ -27,6 +27,9 @@ const corner = signal(true);
 const paint = signal(0);
 const rail = signal(0);
 const hub = signal(false);
+// Patina gives every channel, for a list that scrolls by itself.
+const lists = signal(false);
+const held = signal(0);
 const journal = signal<readonly string[]>([]);
 const note = (text: string) => journal.set([...journal(), text]);
 const control = (label: string, run?: Command, more: Partial<Control> = {}): Control =>
@@ -71,8 +74,7 @@ const read = computed((): Guide => {
   const move = (steps: number) => focus.set(Math.max(0, Math.min(TOTAL - 1, at + steps)));
   const size = pageRows();
   const first = Math.min(Math.max(0, at - Math.floor(size / 2)), TOTAL - size);
-  const rows = Array.from({ length: size }, (_, i) => {
-    const id = first + i;
+  const row = (id: number) => {
     const on = airing(id, now), next = airing(id, on.end);
     const span = (p: typeof on) => clock(p.start) + "–" + clock(p.end);
     const airings = [];
@@ -86,7 +88,11 @@ const read = computed((): Guide => {
       airings,
       select: offer("select " + id, () => {}), menu: offer("menu " + id, () => {}),
     };
-  });
+  };
+  const rows = Array.from({ length: size }, (_, i) => row(first + i));
+  // As in Patina, rows arrive only with a frame of their own.
+  const from = Math.min(held(), TOTAL - 31);
+  const window = new Map(lists() ? Array.from({ length: 31 }, (_, i) => [from + i, row(from + i)] as const) : []);
   const focused = rows.find(row => row.focused)!;
   const home = page() === "home";
   return {
@@ -109,6 +115,8 @@ const read = computed((): Guide => {
     wheelRows: hidden ? undefined : (steps: number) => offer("rows " + steps, () => move(steps))?.(),
     rowsUp: at > 0 ? offer("page -1", () => move(-PAGE)) : undefined,
     rowsDown: at < TOTAL - 1 ? offer("page 1", () => move(PAGE)) : undefined,
+    ...(lists() ? { list: { count: TOTAL, focus: at, show: (from: number) => { note("show " + from); held.set(from); },
+      at: (id: number) => rows.find((r) => r.rowKey === "k" + id) ?? window.get(id) } } : null),
     earlier: offer("time -30", () => cursor.set(now - 30)),
     later: offer("time 30", () => cursor.set(now + 30)),
   };
@@ -144,7 +152,7 @@ const SCENES: Record<string, () => void> = {
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
   cover: () => covered.set(!covered()), late: () => { late = true; },
   near: () => cursor.set(19 * 60 + 29),
-  rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()),
+  rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()), list: () => lists.set(!lists()),
 };
 // Android can press a row again at the end of a pan, with no new touch. The
 // test driver's press starts a touch, so "late" hides the next one's start.

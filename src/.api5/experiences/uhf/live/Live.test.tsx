@@ -170,8 +170,14 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1920, 1080]]) {
     const app = await start({ width, height });
     await app.press("id:set-home");
     expect(app.count("id:uhf-picture")).toBe(0);
-    const entries = ["uhf-home-reset", "uhf-home-favorites", ...SECTIONS.map((_, n) => "uhf-home-nav-" + n), "uhf-add-playlist"];
+    const entries = ["uhf-home-reset", "uhf-home-favorites", ...SECTIONS.map((_, n) => "uhf-home-nav-" + n), "uhf-home-logo"];
     expect(entries.filter((id) => !inside(app, id, height)).join()).toBe("");
+    expect(app.count("id:uhf-add-playlist")).toBe(0);
+    expect(app.texts().includes("PATINA")).toBe(false);
+    // Settings stands at the foot, apart from the rest.
+    const box = (n: number) => app.layout("id:uhf-home-nav-" + n)!, last = box(SECTIONS.length - 1), before = box(SECTIONS.length - 2);
+    expect(height - last.y - last.height < 40).toBe(true);
+    if (height > 800) expect(last.y - before.y - before.height > 40).toBe(true);
     // The player is still one press away, and playing changes nothing here.
     expect(app.count("id:uhf-guide-preview")).toBe(1);
     const menu = app.layout("id:uhf-home-reset")!.y;
@@ -179,8 +185,11 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1920, 1080]]) {
     expect(app.layout("id:uhf-home-reset")!.y).toBe(menu);
   });
 
-  test(`${width}x${height}: the slim rail holds every section of the panel`, async () => {
+  test(`${width}x${height}: the page has no side panel until a key goes there, and then every section`, async () => {
     const app = await start({ width, height });
+    expect(app.count("id:uhf-rail")).toBe(0);
+    expect(app.layout("id:uhf-guide-focus")!.x < 260).toBe(true);
+    await app.press("id:set-rail");
     const tabs = nodes(app.accessibility("id:uhf-rail")).filter((node) => node.role === "tab");
     expect(tabs.map((node) => node.name).join()).toBe(SECTIONS.join());
     expect(SECTIONS.filter((_, n) => !inside(app, "uhf-schedule-nav-" + n, height)).join()).toBe("");
@@ -290,4 +299,46 @@ test("half-hour programmes fill the row to the end of the ruler", async () => {
     }
     expect(Math.abs(end - track.x - track.width) < 2).toBe(true);
   }
+});
+
+// With Patina's whole list the rows scroll by themselves, on a computer.
+const ids = (app: App) => Array.from({ length: 60 }, (_, n) => n).filter((n) => {
+  const box = app.count("id:uhf-guide-" + n) ? app.layout("id:uhf-guide-" + n) : undefined, page = app.layout("id:uhf-rows")!;
+  return !!box && box.y + box.height > page.y + 1 && box.y < page.y + page.height - 1;
+});
+const named = (app: App) => ids(app).filter((n) => app.count("id:uhf-airtime-" + n + "-current") === 1);
+
+for (const [width, height] of [[1280, 850], [1728, 1080]] as const)
+  test(`${width}x${height}: scrolling the list shows every channel and moves no selection`, async () => {
+    const app = await start({ width, height, platform: "macos" });
+    await app.press("id:set-list");
+    expect(ids(app).includes(20)).toBe(true);
+    expect(named(app).join()).toBe(ids(app).join());
+    const from = journal(app).length;
+    let last = -1;
+    for (let i = 0; i < 12 && last !== 59; i++) {
+      await app.scroll("id:uhf-rows", 400);
+      await app.wait(50);
+      expect(named(app).join()).toBe(ids(app).join());
+      last = ids(app).at(-1)!;
+    }
+    expect(last).toBe(59);
+    expect(journal(app).slice(from).filter((line: string) => !line.startsWith("show ")).join()).toBe("");
+    // A press acts on the channel under it, and a key brings the selection back.
+    await app.press("id:uhf-guide-58 >> role:button");
+    expect(journal(app).at(-1)).toBe("select 58");
+    await app.press("id:set-down");
+    await app.wait(50);
+    expect(app.count("id:uhf-guide-focus")).toBe(1);
+    expect(ids(app).includes(21)).toBe(true);
+  });
+
+test("the list opens at a selection near its end and the lines stop with its rows", async () => {
+  const app = await start({ width: 1280, height: 850, platform: "macos" });
+  await app.press("id:set-last");
+  await app.press("id:set-list");
+  await app.wait(50);
+  expect(ids(app).at(-1)).toBe(59);
+  const page = app.layout("id:uhf-rows")!, lines = app.layout("id:uhf-lines")!, row = app.layout("id:uhf-guide-59")!;
+  expect(Math.abs(lines.y + lines.height - Math.min(page.y + page.height, row.y + row.height)) < 2).toBe(true);
 });
