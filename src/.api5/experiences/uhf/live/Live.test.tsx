@@ -342,3 +342,15 @@ test("the list opens at a selection near its end and the lines stop with its row
   const page = app.layout("id:uhf-rows")!, lines = app.layout("id:uhf-lines")!, row = app.layout("id:uhf-guide-59")!;
   expect(Math.abs(lines.y + lines.height - Math.min(page.y + page.height, row.y + row.height)) < 2).toBe(true);
 });
+
+for (const [name, width, height, most] of [["upright", 390, 844, 0.25], ["sideways", 844, 390, 0.44]] as const)
+  test("a phone " + name + ": the channels start near the top, clear of the picture", async () => {
+    const app = await start({ width, height, platform: "ios" });
+    const rows = app.layout("id:uhf-rows")!, video = app.layout("id:video")!, text = app.layout("id:uhf-summary")!;
+    expect(rows.y <= height * most).toBe(true);
+    expect(text.x >= video.x + video.width && text.x + text.width <= width).toBe(true);
+    for (const id of ["uhf-guide-groups", "uhf-guide-preview", "uhf-guide-now", "uhf-guide-menu"]) {
+      const pill = app.layout("id:" + id)!;
+      expect(pill.y >= text.y + text.height && pill.y + pill.height <= rows.y).toBe(true);
+    }
+  });

@@ -175,11 +175,30 @@ function gListing(row?: Guide["rows"][number]) {
     : { title: "", timeSpan: "", live: false };
 }
 
-function gSummary(read: () => Guide, wide: boolean, beside: boolean) {
+const onPhone = () => windowSize().width < 600 || windowSize().height < 450;
+function gSummary(read: () => Guide, wide: boolean, beside: boolean, slotHeight: number) {
   const current = computed(() => read().rows.find((row) => row.focused));
   const listing = () => gListing(current());
   const short = !beside || windowSize().height < 590;
   const size = short ? 21 : wide ? 29 : 23;
+  // A phone keeps its height for the channels: what is on, and what follows.
+  if (beside && onPhone()) {
+    const upright = windowSize().width < 600;
+    return (
+      <View testID="uhf-summary" style={{height:upright?slotHeight:46,flexShrink:0,overflow:"hidden",justifyContent:"center",gap:3}}>
+        <Text style={{fontSize:13,lineHeight:17,color:"#D2D3DC",numberOfLines:1,textOverflow:"ellipsis"}}>
+          {gJoin([listing().title ? read().channel : "", listing().timeSpan]) || " "}
+        </Text>
+        <Text accessible role="header" style={{color:gText,fontSize:18,lineHeight:23,
+          fontWeight:"700",numberOfLines:upright?2:1,textOverflow:"ellipsis"}}>
+          {listing().title || read().channel || read().groups.label}
+        </Text>
+        {upright ? <Text style={{fontSize:13,lineHeight:17,color:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>
+          {read().next.title ? "Next  ·  " + read().next.title : " "}
+        </Text> : null}
+      </View>
+    );
+  }
   return (
     <View style={{height: short ? 108 : 168, flexShrink:0, overflow:"hidden", justifyContent:"center", gap:5}}>
       <Text style={{fontSize:14,color:"#D2D3DC",numberOfLines:1,textOverflow:"ellipsis"}}>
@@ -3349,18 +3368,18 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
     {!f.rows.length && f.addPlaylist ? gControl("uhf-add-playlist", f.addPlaylist, "Add playlist") : null}
     {gControl("uhf-guide-empty-action", f.emptyAction, "Open")}
   </>;
-  const about = <>
-    {gSummary(read, wide, beside)}
-    {scheduleTools(read, wide)}
-  </>;
+  const summary = gSummary(read, wide, beside, untracked(slot).height);
+  const tools = scheduleTools(read, wide);
+  // Beside a phone's small picture there is no room for the buttons.
+  const below = beside && !wide;
   return (
     <View testID="uhf-guide" style={{ flex: 1, minHeight: 0 }}>
       {aroundPicture(slot, playing, "#101015", "#090910DF")}
       <View style={{minHeight:slotBottom(slot()),flexShrink:0,flexDirection:"row"}}>
         <View style={{width:slot().x+slot().width}} />
-        {beside ? <View style={{flex:1,minWidth:0,paddingTop:12,paddingHorizontal:wide?22:10,gap:8}}>{about}</View> : null}
+        {beside ? <View style={{flex:1,minWidth:0,paddingTop:12,paddingHorizontal:wide?22:10,gap:8}}>{summary}{below ? null : tools}</View> : null}
       </View>
-      {beside ? null : <View style={{paddingHorizontal:10,gap:8,flexShrink:0}}>{about}</View>}
+      {beside && !below ? null : <View style={{paddingHorizontal:10,gap:8,flexShrink:0}}>{beside ? null : summary}{tools}</View>}
       <View style={{flex:1,minHeight:0,flexDirection:"row"}}>
         {f.columnsWidth > 0 ? <View style={{width:f.columnsWidth,flexShrink:0,pointerEvents:"none"}} /> : null}
         {scheduleNav(read)}

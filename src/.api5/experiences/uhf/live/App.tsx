@@ -52,7 +52,7 @@ function previewRect() {
   const { width, height } = windowSize();
   if (!corner()) return { x: 0, y: 0, width, height };
   if (width < 600) {
-    const w = width - 24;
+    const w = Math.round(width * 0.42);
     return { x: 12, y: 12, width: w, height: Math.round(w * 9 / 16) };
   }
   const h = Math.min(Math.round(height * 0.33) - 24, Math.round(width * 0.32 * 9 / 16));
