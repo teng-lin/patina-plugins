@@ -5,7 +5,10 @@ import { expect, open, test } from "nsh/test";
 const desktop = { width: 1280, height: 720, platform: "linux" } as const;
 const phone = { width: 390, height: 844, platform: "ios" } as const;
 type App = Awaited<ReturnType<typeof open>>;
-const start = (size: { width: number; height: number; platform?: string }) => open("./App.tsx", size as any);
+// The clock on the wall, which starts where the guide does.
+const at = (hour: number, minute: number) => new Date(2026, 0, 15, hour, minute).getTime();
+const start = (size: { width: number; height: number; platform?: string }, time = at(19, 10)) =>
+  open("./App.tsx", { ...size, clock: { time } } as any);
 const journal = (app: App) => (app.texts().find((t) => t.startsWith("journal:")) ?? "journal:").slice(8).split("|").filter(Boolean);
 const place = (app: App) => app.texts().find((t) => t.startsWith("focus:"))!;
 const looksOnly = (app: App) => {
@@ -245,15 +248,32 @@ for (const [width, height, platform] of [[1517, 1678, "linux"], [1280, 720, "lin
   });
 }
 
+for (const [name, size] of [["desktop", desktop], ["phone", phone]] as const)
+  test(name + ": the now line shows the real time, also while the guide looks ahead", async () => {
+    const app = await start(size, at(19, 20));
+    const x = () => app.layout("id:uhf-now-line")?.x;
+    const minute = app.layout("id:uhf-ruler")!.width / (name === "desktop" ? 90 : 60), begin = app.layout("id:uhf-ruler")!.x;
+    const shows = (at: number) => expect(Math.abs(x()! - begin - at * minute) < 2).toBe(true);
+    shows(20);
+    // It moves on by itself.
+    await app.wait(5 * 60000);
+    shows(25);
+    // Half an hour ahead the page starts after it.
+    await app.press("id:set-ahead30");
+    expect(app.count("id:uhf-now-line") + app.count("id:uhf-ruler-now")).toBe(0);
+    await app.press("id:set-behind30");
+    shows(55);
+  });
+
 // 1542x1060 is a 1928x1325 window on a display scaled to 125%.
 for (const [width, height] of [[1280, 720], [1464, 900], [1542, 1060], [1928, 1325]]) {
-  test(`${width}x${height}: one line marks the guide's time through every row, above the cells`, async () => {
+  test(`${width}x${height}: one line marks the present through every row, above the cells`, async () => {
     const app = await start({ width, height, platform: "linux" });
     const boxes = shownRows(app);
     const line = app.layout("id:uhf-now-line")!;
     expect(line.y <= Math.min(...boxes.map((b) => b.y))).toBe(true);
     expect(line.y + line.height >= Math.max(...boxes.map((b) => b.y + b.height))).toBe(true);
-    const dot = app.layout("id:uhf-ruler-cursor")!;
+    const dot = app.layout("id:uhf-ruler-now")!;
     expect(Math.abs(dot.x + dot.width / 2 - line.x - line.width / 2) <= 1).toBe(true);
     // The ruler, the lines and the cells share one scale.
     for (const offset of [30, 60])
@@ -261,8 +281,9 @@ for (const [width, height] of [[1280, 720], [1464, 900], [1542, 1060], [1928, 13
   });
 
   test(`${width}x${height}: no half-hour line doubles the time line`, async () => {
-    const app = await start({ width, height, platform: "linux" });
+    const app = await start({ width, height, platform: "linux" }, at(19, 29));
     await app.press("id:set-near");
+    await app.wait(15000);
     const now = app.layout("id:uhf-now-line")!.x;
     expect(app.count("id:uhf-line-30")).toBe(0);
     expect(app.layout("id:uhf-line-60")!.x - now > 40).toBe(true);

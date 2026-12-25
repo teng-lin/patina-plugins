@@ -3,7 +3,7 @@
 import { expect, open, test } from "nsh/test";
 
 type App = Awaited<ReturnType<typeof open>>;
-const start = (size: { width: number; height: number; platform?: string }) => open("./App.tsx", size as any);
+const start = (size: { width: number; height: number; platform?: string }) => open("./App.tsx", { ...size, clock: { time: 0 } } as any);
 const journal = (app: App) => (app.texts().find((t) => t.startsWith("journal:")) ?? "journal:").slice(8).split("|").filter(Boolean);
 
 // Looks only near `from`: a page holds far fewer titles than the list.
@@ -18,7 +18,6 @@ const titles = (app: App, from = 0) => {
 for (const [width, height, columns] of [[1280, 850, 6], [1728, 1080, 8], [820, 700, 3]] as const)
   test(`${width}x${height}: Movies scrolls to its last title and a press opens the one under it`, async () => {
     const app = await start({ width, height, platform: "macos" });
-    // The test driver scrolls a long way slowly.
     const end = columns < 6 ? 57 : 169;
     if (columns < 6) await app.press("id:set-few");
     await app.press("id:set-posters");

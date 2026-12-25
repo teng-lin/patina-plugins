@@ -338,29 +338,47 @@ const devicePixels = (points: number) => Math.max(1, Math.round(points * pixelRa
 
 function airRuler(time: () => string, wide: boolean, theme: TimelineTheme) {
   const scale = computed(() => airScale(time(), wide));
-  const dot = 7;
+  const dot = 7, now = airNow(time, wide);
   return <View testID="uhf-ruler" style={{flex:1,minWidth:0,height:theme().bodySize+12,pointerEvents:"none",overflow:"hidden"}}>
     {() => scale().halves.map((offset, i) => <View testID={"uhf-ruler-tick-"+i}
       style={{position:"absolute",top:0,left:scale().at(offset),width:scale().at(30)}}>
       <Text style={{color:theme().text,fontSize:theme().bodySize,fontWeight:"600",numberOfLines:1,textOverflow:"ellipsis"}}>{scale().label(offset)}</Text>
     </View>)}
-    <View testID="uhf-ruler-cursor" style={{position:"absolute",bottom:0,height:dot,width:dot,borderRadius:dot/2,
-      left:scale().at(scale().lead),marginLeft:scale().lead?(devicePixels(2)-dot)/2:0,backgroundColor:nowColor}} />
+    {() => now() === undefined ? null : <View testID="uhf-ruler-now" style={{position:"absolute",bottom:0,height:dot,width:dot,borderRadius:dot/2,
+      left:scale().at(now()!),marginLeft:now()?(devicePixels(2)-dot)/2:0,backgroundColor:nowColor}} />}
   </View>;
+}
+
+// Where the present is, in minutes from the ruler's start. The guide's time is
+// not it: that moves as the viewer looks ahead. None on another day, whose
+// label starts with its name.
+function airNow(time: () => string, wide: boolean) {
+  // Time passes also while the guide stays where it is.
+  const beat = signal(0);
+  const timer = setInterval(() => beat.set(untracked(beat) + 1), 15000);
+  cleanup(() => clearInterval(timer));
+  return computed(() => {
+    beat();
+    const label = time().trim(), minutes = /^\d/.test(label) ? clockMinutes(label) : undefined;
+    if (minutes === undefined) return;
+    const clock = new Date(), now = clock.getHours() * 60 + clock.getMinutes() - minutes + minutes % 30;
+    return now >= 0 && now < (wide ? 90 : 60) ? now : undefined;
+  });
 }
 
 // The lines run over every row and the gaps between them, above the cells.
 function airLines(time: () => string, wide: boolean, drift: () => number) {
   const scale = computed(() => airScale(time(), wide));
-  // A half hour this close to the guide's time would look like a second line.
-  const halves = computed(() => scale().halves.filter(offset => Math.abs(offset - scale().lead) > 2));
+  const now = airNow(time, wide);
+  // A half hour this close to the present would look like a second line.
+  const halves = computed(() => scale().halves.filter(offset => now() === undefined || Math.abs(offset - now()!) > 2));
   return <View testID="uhf-lines" accessibilityElementsHidden style={{position:"absolute",top:0,bottom:0,
     left:stationWidth(wide)+columnGap,right:menuWidth+columnGap,overflow:"hidden",pointerEvents:"none"}}>
     <View style={{flex:1,left:drift()}}>
       {() => halves().map(offset => <View testID={"uhf-line-"+offset} style={{position:"absolute",top:0,bottom:0,
         width:devicePixels(1),left:scale().at(offset),backgroundColor:"#FFFFFF2E"}} />)}
-      <View testID="uhf-now-line" style={{position:"absolute",top:0,bottom:0,
-        width:devicePixels(2),left:scale().at(scale().lead),backgroundColor:nowColor}} />
+      {() => now() === undefined ? null : <View testID="uhf-now-line" style={{position:"absolute",top:0,bottom:0,
+        width:devicePixels(2),left:scale().at(now()!),backgroundColor:nowColor}} />}
     </View>
   </View>;
 }

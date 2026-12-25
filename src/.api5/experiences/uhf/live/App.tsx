@@ -196,7 +196,7 @@ const SCENES: Record<string, () => void> = {
   cover: () => covered.set(!covered()), late: () => { late = true; },
   groups: () => listing.set(true), overPlayer: () => over.set(true), expand: () => opened.set(true), lit: () => { keyed.set(true); lit.set(30); },
   menu: () => menuing.set("yes"), menuKeys: () => menuing.set("keys"), menuLong: () => menuing.set("long"),
-  near: () => cursor.set(19 * 60 + 29),
+  near: () => cursor.set(19 * 60 + 29), ahead30: () => cursor.set(19 * 60 + 40), behind30: () => cursor.set(18 * 60 + 40),
   rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()), list: () => lists.set(!lists()),
 };
 // Android can press a row again at the end of a pan, with no new touch. The
