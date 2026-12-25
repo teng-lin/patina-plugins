@@ -19,7 +19,7 @@ const theme = { accent: "#a7d8ff", background: "#172331", text: "#ffffff", muted
 
 const focus = signal(20);
 const cursor = signal(19 * 60 + 10);
-const page = signal<"home" | "guide" | "movies" | "movie" | "recordings">("guide");
+const page = signal<"home" | "guide" | "movies" | "posters" | "movie" | "recordings">("guide");
 const playing = signal(true);
 const keys = signal(false);
 const covered = signal(false);
@@ -132,6 +132,34 @@ const films = (): Browse => ({
   heroTitle: "Quince", heroMetadata: "Film", status: "", searchVisible: false, loading: false, empty: false, emptyText: "",
   emptyAction: control(""), retry: control(""), loadMore: control(""), nextPage: () => note("films next"),
 } as Browse);
+// The scrolling pages: titles arrive a window at a time, and the list grows.
+const LOADED = 100;
+const last = signal(170);
+const loaded = signal(LOADED), from = signal(0), title = signal(0), group = signal(1), choosing = signal(false);
+const NAMED = ["Quince", "Rhubarb and the Long Winter", "Saffron", "Tamarind", "Umbra", "Vetiver"];
+const across = () => Math.max(3, Math.min(10, Math.floor((windowSize().width - 44) / 196)));
+let newest: object | undefined;
+const walls = computed(() => {
+  const mine = {};
+  newest = mine;
+  const act = (name: string, run: () => void = () => {}) => () => { if (newest !== mine) return note("STALE " + name); note(name); run(); };
+  const start = from(), group_ = group(), at = title();
+  const card = (n: number) => ({ title: NAMED[n % 6] + " " + n, isSeries: false, focused: n === at && !choosing(), completed: n % 11 === 5,
+    positionSecs: n % 5 === 2 ? 1500 : 0, durationSecs: 6000, select: act("title " + n), note: n % 7 ? 2000 + n % 25 + "  ·  ★ 7." + n % 10 : "", poster: n % 9 === 4 ? 0 : n + 1 });
+  const window = Array.from({ length: Math.min(72, loaded() - start) }, (_, i) => card(start + i));
+  const groups = ["Continue watching", "All movies", ...Array.from({ length: 60 }, (_, n) => "Category " + n)];
+  return { ...films(), total: loaded(), hasMore: loaded() < last(), cards: window.slice(0, 6),
+    close: control("Close", act("close")),
+    tabs: [control("Live TV", act("live")), { ...control("Movies", act("movies"), { selected: true }), id: "movies" }, { ...control("Shows", act("shows")), id: "shows" }],
+    tools: [control("Search", act("search")), control("Recently added", act("sort"))], source: control("All playlists", act("source")),
+    category: control(groups[group_], act("categories", () => choosing.set(true)), { focused: choosing() }),
+    grid: { count: loaded(), columns: across(), focus: at, at: (place: number) => window[place - start],
+      show: (first: number) => { note("titles " + first); from.set(first); if (first + 72 >= loaded() && loaded() < last()) loaded.set(Math.min(last(), loaded() + LOADED)); },
+      poster: (_place: () => number, poster: () => number) => <View style={{ flex: 1, opacity: poster() ? 1 : 0,
+        backgroundImage: `linear-gradient(to bottom right, ${["#7A3E8E", "#B34747", "#2E6EA6", "#2F8F6B", "#B8742A", "#35508F"][poster() % 6]} 0%, #16141C 100%)` }} />,
+      categories: groups.map((label, n) => control(label, act("category " + n, () => { group.set(n); choosing.set(true); from.set(0); }), { selected: n === group_ })) },
+  };
+});
 const film = (): Detail => ({
   kind: "movies", page: "detail", theme, title: "Quince", metadata: "2021", plot: "A generated plot.", close: control("‹", () => note("close")),
   actions: [control("Play", () => note("play"), { focused: true })], status: "", statusKind: "", focusArea: "actions",
@@ -146,6 +174,7 @@ const library = (): Recordings => ({
 
 const SCENES: Record<string, () => void> = {
   home: () => page.set("home"), guide: () => page.set("guide"), movies: () => page.set("movies"), movie: () => page.set("movie"),
+  posters: () => page.set("posters"), few: () => { loaded.set(40); last.set(58); }, titleDown: () => title.set(title() + across()), browse: () => choosing.set(false),
   recordings: () => page.set("recordings"), idle: () => playing.set(false), full: () => corner.set(false),
   first: () => focus.set(0), last: () => focus.set(TOTAL - 1), paint: () => paint.set(paint() + 1),
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
@@ -167,7 +196,7 @@ const hubRail = () => <View testID="hub-rail" style={{ width: 76, height: 520 }}
 </View>;
 
 function Live() {
-  const surface = computed(() => page() === "movies" || page() === "movie" || page() === "recordings" ? page() : "guide");
+  const surface = computed(() => page() === "movies" || page() === "posters" || page() === "movie" || page() === "recordings" ? page() : "guide");
   return <View style={{ flex: 1, backgroundColor: "#141C21" }}>
     {() => { const r = previewRect(); return playing() ? <View testID="video" style={{ position: "absolute", left: r.x, top: r.y,
       width: r.width, height: r.height, backgroundImage: "linear-gradient(to bottom right, #1F7A3A 0%, #E0B021 100%)",
@@ -177,6 +206,7 @@ function Live() {
       <Each of={[surface()]}>{(item) => {
         const name = item();
         return name === "guide" ? Plugin.mountedGuide(read)
+          : name === "posters" ? Plugin.mountedViews.movies!(walls)
           : name === "movies" ? Plugin.views.movies(films())
           : name === "movie" ? Plugin.views.movies(film()) : Plugin.views.recordings(library());
       }}</Each>

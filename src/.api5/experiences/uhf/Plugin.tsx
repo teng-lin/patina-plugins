@@ -1,6 +1,6 @@
 import { PanResponder, platform, cleanup, computed, effect, pixelRatio, signal, untracked, Image, List, Scroll, Text, View, type ViewRef, type ScrollRef, type ListRef, type GestureResponderEvent, type PressEvent, type WheelEvent, windowSize } from "nsh";
 import { createGuideInput, createTheme, recycledKeys } from "patina-sdk";
-import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
+import type { Browse as KitBrowse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
 
 const gInk = "#000000";
@@ -1082,6 +1082,239 @@ function mDetail(f: Detail) {
     </View>
   );
 }
+
+// Movies and Shows on a computer: every poster in one list, under one bar.
+// The types are here because the released kit has no `Browse.grid` yet.
+type BrowseTitle = KitBrowse["cards"][number] & Readonly<{ note: string; poster: number }>;
+type Browse = Omit<KitBrowse, "tabs"> & Readonly<{
+  tabs: readonly (Control & { readonly id?: string })[];
+  grid?: Readonly<{
+    count: number;
+    columns: number;
+    focus?: number;
+    at: (place: number) => BrowseTitle | undefined;
+    show: (first: number) => void;
+    poster: (place: () => number, poster: () => number) => ReturnType<typeof View>;
+    categories: readonly Control[];
+  }>;
+}>;
+const posterGap = 20;
+const posterEdge = 32;
+const posterCaption = 54;
+
+function mCategoryLabel(f: Browse) {
+  return f.grid?.categories.find((entry) => entry.selected)?.label || f.category.label;
+}
+
+// The two pages are the title. The app's other pages show while a key is among them.
+function mPages(f: Browse) {
+  const id = "uhf-" + f.kind;
+  if (f.tabs.some((tab) => tab.focused))
+    return <View style={mRow}>{f.tabs.map((tab, index) => mAction(id + "-tab-" + index, tab))}</View>;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      {f.tabs.map((tab, index) => tab.id ? (
+        <View testID={id + "-tab-" + index} accessible role="button" accessibilityLabel={tab.label}
+          accessibilityState={{ selected: tab.selected, disabled: !tab.run }}
+          onPress={tab.selected ? undefined : tab.run} hoverStyle={tab.selected ? undefined : { opacity: 0.76 }}
+          style={{ minHeight: 44, paddingHorizontal: 8, justifyContent: "center" }}>
+          <Text style={{ color: tab.selected ? mText : "#8A868A", fontSize: 26, fontWeight: "700" }}>{tab.label}</Text>
+        </View>
+      ) : null)}
+    </View>
+  );
+}
+
+function mTitleCell(read: () => Browse, place: () => number, offer: () => string, width: () => number, poster: ReturnType<typeof View>) {
+  const title = computed((): BrowseTitle | undefined => read().grid?.at(place()));
+  const focused = computed(() => !!title()?.focused);
+  const watched = computed(() => {
+    const t = title();
+    return t ? mPercent(t.completed, t.positionSecs, t.durationSecs) : 0;
+  });
+  return (
+    <View style={{ width: width(), height: Math.round(width() * 1.5) + posterCaption }}>
+      <View testID={focused() ? "uhf-title-focus" : undefined} style={{ width: width(), height: Math.round(width() * 1.5), borderRadius: 14, overflow: "hidden", backgroundColor: "#1D1C22" }}>
+        {/* The name stands in until the poster covers it, and where there is none. */}
+        <View accessibilityElementsHidden style={{ ...mFill, alignItems: "center", justifyContent: "center", padding: 14 }}>
+          <Text style={{ color: "#8F8B92", fontSize: 16, fontWeight: "600", textAlign: "center", numberOfLines: 4, textOverflow: "ellipsis" }}>
+            {title()?.title ?? ""}
+          </Text>
+        </View>
+        <View accessibilityElementsHidden style={{ ...mFill, pointerEvents: "none" }}>{poster}</View>
+        <View accessibilityElementsHidden style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: watched() ? 5 : 0, backgroundColor: "#00000099", pointerEvents: "none" }}>
+          <View style={{ height: 5, width: `${watched()}%`, backgroundColor: "#F03255" }} />
+        </View>
+        <View style={{ ...mFill, borderRadius: 14, borderWidth: focused() ? 4 : 0, borderColor: mText, pointerEvents: "none" }} />
+      </View>
+      <View accessibilityElementsHidden style={{ height: posterCaption, paddingTop: 8, paddingHorizontal: 2, gap: 2 }}>
+        <Text style={{ color: focused() ? mText : mSoft, fontSize: 15, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {title()?.title ?? ""}
+        </Text>
+        <Text style={{ color: mDim, fontSize: 13, numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {gJoin([title()?.note ?? "", watched() === 100 ? mWatched(100) : ""])}
+        </Text>
+      </View>
+      {/* The cell goes on to another title as it scrolls. Its hit node must not. */}
+      <Each of={[offer()]} key={(o: string) => o}>{() => {
+        const t = untracked(title);
+        if (!t) return null;
+        return <View testID={"uhf-title-" + untracked(place)} accessible role="button"
+          accessibilityLabel={gJoin([t.title, t.note, mWatched(untracked(watched))], ", ")} accessibilityState={{ selected: t.focused, disabled: !t.select }}
+          onPress={t.select} hoverStyle={t.select ? { backgroundColor: "#FFFFFF1F" } : undefined}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: posterCaption, borderRadius: 14 }} />;
+      }}</Each>
+    </View>
+  );
+}
+
+function mCategories(read: () => Browse, close: () => void, left: number) {
+  const count = computed(() => read().grid?.categories.length ?? 0);
+  const at = (place: number) => read().grid?.categories[place];
+  const selected = computed(() => read().grid?.categories.findIndex((entry) => entry.selected) ?? -1);
+  let list: ListRef | null = null;
+  effect(() => {
+    const place = selected();
+    if (place >= 0) list?.scrollToIndex({ index: place, viewPosition: 0.5, animated: false });
+  });
+  return (
+    <View style={mFill}>
+      <View testID="uhf-categories-away" onPress={close} style={{ ...mFill, backgroundColor: "#00000099" }} />
+      <View testID="uhf-categories" style={{ position: "absolute", left: Math.max(12, Math.min(left, windowSize().width - 352)), top: 4, width: 340,
+        height: Math.min(windowSize().height - 110, count() * 46 + 16), borderRadius: 20, borderWidth: 1,
+        borderColor: mLine, backgroundColor: "#1B1A1F", overflow: "hidden", padding: 8 }}>
+        <List ref={(node: ListRef | null) => { list = node; }} each={Array.from({ length: count() }, (_, place) => place)}
+          keyExtractor={(place) => String(place)} estimatedItemSize={46} initialScrollIndex={Math.max(0, untracked(selected) - 4)} style={{ flex: 1 }}>
+          {(place) => {
+            const on = computed(() => selected() === place());
+            return (
+              <View testID={"uhf-category-" + place()} accessible role="button" accessibilityLabel={at(place())?.label ?? ""} accessibilityState={{ selected: on() }}
+                onPress={() => { at(place())?.run?.(); close(); }} hoverStyle={{ backgroundColor: on() ? mText : "#FFFFFF1A" }}
+                style={{ height: 46, borderRadius: 13, paddingHorizontal: 14, justifyContent: "center", backgroundColor: on() ? mText : "transparent" }}>
+                <Text style={{ color: on() ? mInk : mText, fontSize: 16, fontWeight: on() ? "700" : "500", numberOfLines: 1, textOverflow: "ellipsis" }}>
+                  {at(place())?.label ?? ""}
+                </Text>
+              </View>
+            );
+          }}
+        </List>
+      </View>
+    </View>
+  );
+}
+
+function mPosters(read: () => Browse) {
+  const id = "uhf-" + untracked(read).kind;
+  const grid = () => read().grid;
+  const columns = computed(() => Math.max(1, grid()?.columns ?? 1));
+  const count = computed(() => grid()?.count ?? 0);
+  const width = computed(() => Math.floor((windowSize().width - 2 * posterEdge - (columns() - 1) * posterGap) / columns()));
+  const pitch = computed(() => Math.round(width() * 1.5) + posterCaption + 14);
+  const rows = computed(() => Array.from({ length: Math.ceil(count() / columns()) }, (_, row) => row));
+  const poster = untracked(() => grid()!.poster);
+  let serial = 0;
+  const offer = computed(() => { read(); return ++serial; });
+  const height = signal(0);
+  const top = signal(0);
+  const picking = signal(false);
+  const opens = signal(24);
+  let list: ListRef | null = null;
+
+  // Ask before the last held row comes into view, and for more titles near the end.
+  let asked = "";
+  effect(() => {
+    const g = grid();
+    if (!g || !height() || !g.count) return;
+    const across = columns(), from = Math.max(0, Math.floor(top() / pitch()) - 1) * across;
+    const to = Math.ceil((top() + height()) / pitch() + 1) * across;
+    const held = (place: number) => place >= g.count || !!g.at(place);
+    const more = read().hasMore && to + across >= g.count && !read().loading;
+    if (held(from) && held(Math.min(to, g.count - 1)) && !more) return;
+    const want = Math.max(0, from - 2 * across), ask = want + "/" + g.count + "/" + across;
+    if (ask === asked) return;
+    asked = ask;
+    untracked(() => g.show(want));
+  });
+  // Another list starts at its top. The keys bring their title into view.
+  const shown = computed(() => [mCategoryLabel(read()), read().source.label, read().tools.map((tool) => tool.label).join()].join("/"));
+  let seen = untracked(() => ({ list: shown(), focus: grid()?.focus, across: columns() }));
+  effect(() => {
+    const now = { list: shown(), focus: grid()?.focus, across: columns() }, room = height();
+    if (!room) return;
+    const last = seen;
+    seen = now;
+    if (now.list !== last.list) { list?.scrollToOffset({ offset: 0, animated: false }); return; }
+    if (now.focus === undefined || (now.focus === last.focus && now.across === last.across)) return;
+    const row = Math.floor(now.focus / now.across), start = row * pitch(), at = untracked(top);
+    if (start < at) list?.scrollToIndex({ index: row, animated: false });
+    else if (start + pitch() > at + room) list?.scrollToIndex({ index: row, viewPosition: 1, animated: false });
+  });
+  // Opened by a press, or by keys that walk the categories. A page starts closed.
+  let chosen = false;
+  let walked = untracked(() => ({ on: read().category.focused, label: mCategoryLabel(read()) }));
+  effect(() => {
+    const now = { on: read().category.focused, label: mCategoryLabel(read()) }, last = walked;
+    walked = now;
+    if (!now.on) picking.set(false);
+    else if ((!last.on || now.label !== last.label) && !chosen) picking.set(true);
+    chosen = false;
+  });
+  const close = () => { chosen = true; picking.set(false); };
+
+  const first = computed(() => !count());
+  return (
+    // Patina gives this page no height of its own. The search field stands above it.
+    <View testID={id} style={{ width: windowSize().width, height: windowSize().height - (read().searchVisible ? 56 : 0),
+      minHeight: 0, backgroundColor: "#0B0A0D" }}>
+      <View style={{ ...mRow, paddingLeft: backLeft, paddingRight: 24, paddingTop: backTop, paddingBottom: 12, gap: 12 }}>
+        {() => backChevron(id + "-close", read().close.run)}
+        {() => mPages(read())}
+        <View style={{ width: 1, height: 24, backgroundColor: mLine }} />
+        <View onLayout={(e) => opens.set(e.bounds.origin.x)}>{() => mPill({ id: id + "-category", label: mCategoryLabel(read()) + "  ▾", name: mCategoryLabel(read()),
+          focused: read().category.focused, selected: picking(),
+          run: read().category.run && (() => { const f = untracked(read); if (untracked(picking)) return close(); f.category.run?.(); picking.set(true); }) })}</View>
+        {() => mAction(id + "-source", read().source, "Source")}
+        <View style={{ flex: 1 }} />
+        {() => read().retry.run ? mAction(id + "-retry", read().retry, "Retry") : null}
+        {() => <View style={mRow}>{read().tools.map((tool, index) => mAction(id + "-tool-" + index, tool))}</View>}
+      </View>
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <View onLayout={(e) => height.set(e.bounds.size.height)} style={{ flex: 1, minHeight: 0 }}>
+          <List testID="uhf-posters" ref={(node: ListRef | null) => { list = node; }} each={rows()} keyExtractor={(row) => String(row)}
+            estimatedItemSize={pitch()} contentStyle={{ paddingHorizontal: posterEdge, paddingTop: 6, paddingBottom: 24 }}
+            onScroll={(e) => top.set(Math.max(0, e.offset.y))} style={{ flex: 1 }}>
+            {(row) => (
+              <View style={{ height: pitch(), flexDirection: "row", gap: posterGap }}>
+                <Each of={Array.from({ length: columns() }, (_, column) => column)} key={(column: number) => column}>{(item) => {
+                  const place = computed(() => row() * columns() + item());
+                  return mTitleCell(read, place, () => offer() + "/" + place(), width,
+                    poster(place, () => grid()?.at(place())?.poster ?? 0));
+                }}</Each>
+              </View>
+            )}
+          </List>
+        </View>
+        {() => first() ? (
+          <View style={{ ...mFill, alignItems: "center", justifyContent: "center", gap: 16, padding: 32 }}>
+            {mNote(read().emptyText || read().status || (read().loading ? "Loading titles…" : "No titles in this view"))}
+            {mAction(id + "-empty-action", read().emptyAction)}
+          </View>
+        ) : null}
+        {() => picking() && grid() ? mCategories(read, close, untracked(opens)) : null}
+      </View>
+    </View>
+  );
+}
+
+const mWide = platform.idiom === "desktop";
+/** The app then offers every title with its poster to the pages below. */
+export const mediaGrid = mWide ? "posters" : undefined;
+const mountedMedia = (read: () => Browse | Detail) => {
+  const browse = () => read() as Browse;
+  const scrolls = computed(() => { const f = read(); return f.page === "browse" && !!f.grid; });
+  return <View style={{ width: "100%", height: "100%", minHeight: 0 }}>{() => scrolls() ? untracked(() => mPosters(browse)) : renderMedia(read())}</View>;
+};
+export const mountedViews = mWide ? { movies: mountedMedia, shows: mountedMedia } : {};
 
 function renderMedia(f: Browse | Detail) {
   return f.page === "detail" ? mDetail(f) : mBrowse(f);

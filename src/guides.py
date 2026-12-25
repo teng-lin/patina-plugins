@@ -38,9 +38,10 @@ def verify(kit, name, output):
             live = source / "live"
             if live.is_dir():
                 shutil.copyfile(live / "App.tsx", project / "App.tsx")
-                shutil.copyfile(live / "Live.test.tsx", project / "App.test.tsx")
-                subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
-                                project / "live-view"], check=True)
+                for test in sorted(live.glob("*.test.tsx")):
+                    shutil.copyfile(test, project / "App.test.tsx")
+                    subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
+                                    project / (test.name.split(".")[0].lower() + "-view")], check=True)
         # An experience can bring journeys of its own beside its plugin.
         if (source / "Guide.tsx").is_file():
             shutil.copyfile(source / "Guide.tsx", project / "App.tsx")
