@@ -2,7 +2,7 @@
 // nine rows around one place, and commands that die with their frame.
 import { computed, mount, signal, Text, View } from "nsh";
 import type { Guide } from "patina-sdk";
-import { mountedGuide } from "./Plugin";
+import { guideNavigation, mountedGuide } from "./Plugin";
 
 const COUNT = 60, HALF = 30;
 const OPENED = new Date().getHours() * 60 + new Date().getMinutes();
@@ -27,6 +27,8 @@ function Host() {
   const held = signal<number | undefined>(undefined);
   const drawer = signal(false);
   const none = signal(false);
+  // The station whose picture plays behind the page.
+  const on = signal<number | undefined>(undefined);
   let frames = 0;
   const control = { label: "", focused: false, selected: false, destructive: false };
   const read = computed((): Guide => {
@@ -53,7 +55,7 @@ function Host() {
       return {
         rowKey: "row-" + id, channel: "Station " + id, title: "Show " + id + " at " + clock(start),
         timeSpan: clock(start) + "–" + clock(end), state: "title", live: start <= OPENED && OPENED < end,
-        focused: index === at, playing: false,
+        focused: index === at, playing: on() === id,
         startOffsetMinutes: start - minute, endOffsetMinutes: end - minute,
         next: { title: "After " + id, timeSpan: clock(end) + "–" + clock(end + after),
           startOffsetMinutes: end - minute, endOffsetMinutes: end + after - minute },
@@ -71,9 +73,10 @@ function Host() {
     return {
       kind: "guide", compact: !home(), timeline: home(), rows, ...row, keys: keys(), time: clock(minute),
       theme: { accent: "#ffeecc", background: "#000000", text: "#ffffff", muted: "#aaaaaa" },
-      description: "", source: "", emptyMessage: none() ? "No channels here" : "", emptyAction: control, menu: control, groups: control,
+      description: "Long enough for every line there is. ".repeat(12), source: "", emptyMessage: none() ? "No channels here" : "", emptyAction: control, menu: control, groups: control,
       now: { ...control, label: "Now", run: did("now", () => {}) }, state: "ready", covered: covered(), columnsOpen: drawer(), columnsWidth: 0,
-      preview: { x: 0, y: 0, width: 0, height: 0, playing: false, focused: false },
+      preview: { x: 0, y: 0, width: 0, height: 0, playing: on() !== undefined, focused: false,
+        open: on() === undefined ? undefined : did("player", () => {}) },
       navigation: ["Search", "Live TV", "Settings"].map((label, n) => ({ label, icon: "", selected: n === 1, run: did("open " + label, () => {}) })),
       destinationFocus: menu() || undefined,
       // As in Patina, a menu over the guide takes the page switch away.
@@ -92,13 +95,14 @@ function Host() {
     wheel: () => read().wheelRows?.(1), fast: () => read().wheelRows?.(9), back: () => read().wheelRows?.(-9), later: () => read().later?.(), end: () => place.set(COUNT - 1), home: () => home.set(true),
     late: () => late.set(!late()), cover: () => covered.set(!covered()),
     menu: () => menu.set((menu() + 1) % 4),
-    list: () => lists.set(!lists()), drawer: () => drawer.set(!drawer()), middle: () => place.set(30), none: () => none.set(!none()),
+    list: () => lists.set(!lists()), drawer: () => drawer.set(!drawer()), middle: () => place.set(30), none: () => none.set(!none()), play: () => on.set(ids()[place()]),
     few: () => { place.set(0); few.set(!few()); },
   };
   return <View style={{ flex: 1 }}>
     {/* One point tall, so the guide has the window it believes it has. */}
     <View style={{ flexDirection: "row", height: 1 }}>
-      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 20 }} onPress={run} />)}
+      {Object.entries(press).map(([name, run]) => <View testID={"do-" + name} style={{ width: 12 }} onPress={run} />)}
+      <Text testID="keys-along">{guideNavigation ?? "rows"}</Text>
       <Text testID="place">{"at " + place()}</Text>
       <Text testID="log">{"log:" + log().join("|")}</Text>
     </View>

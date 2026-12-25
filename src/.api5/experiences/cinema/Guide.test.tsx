@@ -132,15 +132,13 @@ test("a press on a row opens that station once", async () => {
   }
 });
 
-// Every shape Home takes: a desk, a television, a tablet and phones both ways up.
+// Every shape Home takes beside a computer's: a television, a tablet and phones both ways up.
 const windows = [
-  ["linux", 1280, 720], ["linux", 1280, 800], ["linux", 1920, 1080], ["android", 960, 540], ["ios", 1024, 768],
+  ["android", 960, 540], ["ios", 1024, 768],
   ["ios", 390, 844], ["ios", 390, 720], ["ios", 375, 667], ["android", 844, 390], ["android", 640, 360], ["ios", 568, 320],
 ] as const;
 const PINNED = ["cinema-top-navigation", "cinema-guide-now", "cinema-ruler", "cinema-home-scroll"];
-// A computer's Home has its programme beside the rows, and no ruler.
-const SPLIT = ["cinema-top-navigation", "cinema-live-home", "cinema-home-list", "cinema-home-scroll"];
-const shape = (app: App) => (app.count("id:cinema-home-list") ? SPLIT : PINNED).map((id) => Math.round(app.layout("id:" + id)?.y ?? -1));
+const shape = (app: App) => PINNED.map((id) => Math.round(app.layout("id:" + id)?.y ?? -1));
 const inView = (app: App, station: number) => {
   const page = box(app, "cinema-home-scroll"), name = app.layout("id:cinema-rows >> text:Station " + station)!;
   return name.y >= page.y - 1 && name.y + name.height <= page.y + page.height + 1;
@@ -152,23 +150,16 @@ for (const [platform, width, height] of windows) {
     await app.press("id:do-home");
     return app;
   };
-  test(`${width}x${height}: only the rows move under keys and ${platform === "linux" ? "a wheel" : "a finger"}`, async () => {
-    const touch = platform !== "linux";
+  test(`${width}x${height}: only the rows move under keys and a finger`, async () => {
     const app = await home();
     const top = shape(app), page = box(app, "cinema-home-scroll");
     expect(top[2]! < top[3]!).toBe(true);
     // The rows end with the window, and at least two of them show in full.
-    near(page.y + page.height, touch ? height : height - 24);
+    near(page.y + page.height, height);
     const pitch = box(app, "cinema-guide-1").y - box(app, "cinema-guide-0").y;
     expect(page.height >= (height < 345 ? 2 : height < 480 ? 2.2 : 2.4) * pitch).toBe(true);
-    if (touch) {
-      for (let i = 0; i < 8; i++) await app.drag("id:cinema-home-scroll", { y: -100 });
-      expect(place(app) > 3).toBe(true);
-    } else {
-      for (let i = 0; i < 8; i++) await app.press("id:do-wheel");
-      expect(place(app) > 3).toBe(true);
-      expect(inView(app, place(app))).toBe(true);
-    }
+    for (let i = 0; i < 8; i++) await app.drag("id:cinema-home-scroll", { y: -100 });
+    expect(place(app) > 3).toBe(true);
     expect(shape(app)).toEqual(top);
     await app.press("id:do-keys");
     for (let i = 0; i < 20; i++) {
@@ -274,9 +265,30 @@ test("rows stay where they are when a menu opens and closes", async () => {
   }
 });
 
+// The programme Home names comes before the cards.
+const chosen = (app: App) => {
+  const station = app.texts().find((t) => /^Show \d+ at/.test(t))!;
+  return Number(/Show (\d+)/.exec(station)![1]);
+};
+// The cards of a computer's Home, in order, the chosen one among them.
+const strip = (app: App, when = "") => {
+  const page = box(app, "cinema-home-scroll");
+  const cards = Array.from({ length: 9 }, (_, i) => app.layout("id:cinema-guide-" + i)).filter((card) => card).map((card) => card!);
+  const names = cards.map((_, i) => Number(/Station (\d+)/.exec(JSON.stringify(app.accessibility("id:cinema-guide-" + i)))![1]));
+  if (!cards.length) throw new Error(when + ": no cards");
+  near(cards[0]!.x, page.x);
+  near(cards.at(-1)!.x + cards.at(-1)!.width, page.x + page.width);
+  cards.slice(1).forEach((card, i) => near(card.x - cards[i]!.x - cards[i]!.width, 12));
+  for (const card of cards) near(card.y, page.y);
+  if (!names.includes(chosen(app))) throw new Error(`${when}: ${chosen(app)} is not among ${names}`);
+  return names;
+};
+
 // Nothing but rows between the ruler and the window's end: no blank band above
 // them, and under nine rows no more than a strip too thin for one each.
 const solid = (app: App, when: string, full = true) => {
+  // A computer's Home has a strip of cards, which fill it from side to side.
+  if (app.count("id:cinema-home-list")) return void strip(app, when);
   const page = app.layout("id:cinema-channel-scroll") ?? box(app, "cinema-home-scroll");
   const rows = Array.from({ length: 9 }, (_, i) => app.layout("id:cinema-guide-" + i))
     .filter((row) => row && row.y + row.height > page.y && row.y < page.y + page.height).map((row) => row!);
@@ -616,47 +628,73 @@ test("phones, tablets, televisions and Home keep today's rows with a list on off
   expect(app.count("id:cinema-guide-9")).toBe(0);
 });
 
-// A computer's Home: the chosen programme beside what is on now.
-const split = async (width = 1280, height = 850) => {
+// A computer's Home: the picture that plays, the chosen programme and a strip.
+const picture = async (width = 1280, height = 850) => {
   const app = await open("./App.tsx", { width, height, platform: "macos", clock: { time } });
   await app.press("id:do-home");
   return app;
 };
 const last = (app: App) => log(app).split("|").at(-1);
+const ground = (app: App) => String(app.viewStyle("id:cinema-guide")?.backgroundColor);
 
-for (const [width, height] of [[1728, 1080], [1280, 850], [1280, 720], [1000, 560], [760, 480]] as const)
-  test(`${width}x${height}: Home's panel holds its buttons and stands beside the list`, async () => {
-    const app = await split(width, height);
-    const panel = box(app, "cinema-live-home"), rows = box(app, "cinema-home-scroll");
-    near(panel.y + panel.height, height - 24);
-    near(rows.y + rows.height, height - 24);
-    expect(rows.x >= panel.x + panel.width + 20).toBe(true);
-    near(rows.x + rows.width, width - 24);
-    const title = box(app, "cinema-home-title"), play = box(app, "cinema-home-play");
-    expect(title.y >= panel.y && title.y + title.height <= play.y).toBe(true);
-    expect(play.y + play.height <= panel.y + panel.height).toBe(true);
-    expect(app.layout("id:cinema-home-play")!.clipped).toBe(false);
-    if (app.count("id:cinema-home-next")) {
-      const next = box(app, "cinema-home-next");
-      expect(next.y >= play.y + play.height && next.y + next.height <= panel.y + panel.height).toBe(true);
+for (const [width, height, cards] of [[1920, 1080, 7], [1728, 1080, 7], [1280, 850, 5], [1280, 720, 5], [1000, 560, 4], [760, 480, 3], [600, 850, 2]] as const)
+  test(`${width}x${height}: Home holds its programme, its buttons and ${cards} cards`, async () => {
+    const app = await picture(width, height);
+    for (const playing of [false, true]) {
+      if (playing) await app.press("id:do-play");
+      expect(strip(app).length).toBe(cards);
+      const hero = box(app, "cinema-live-home"), title = box(app, "cinema-home-title");
+      const main = box(app, playing ? "cinema-guide-preview" : "cinema-home-play"), row = box(app, "cinema-home-scroll");
+      expect(title.y >= hero.y && title.y + title.height <= main.y).toBe(true);
+      expect(app.count("id:cinema-home-about")).toBe(height < 600 ? 0 : 1);
+      expect(main.y + main.height <= hero.y + hero.height + 1).toBe(true);
+      expect(hero.y + hero.height <= box(app, "cinema-home-list").y).toBe(true);
+      expect(row.y + row.height <= height && row.y + row.height >= height - 34).toBe(true);
+      expect(app.layout("id:cinema-guide-now")!.clipped).toBe(false);
     }
-    // One guide is enough: no timeline and no strip of cards.
-    for (const id of ["cinema-ruler", "cinema-now", "cinema-channel-0"]) expect(app.count("id:" + id)).toBe(0);
+    const before = ["cinema-home-list", "cinema-home-scroll", "cinema-home-options"].map((id) => Math.round(box(app, id).y));
+    for (let i = 0; i < 14; i++) await app.press("id:do-wheel");
+    expect(strip(app)).toEqual(Array.from({ length: cards }, (_, i) => 14 - (cards >> 1) + i));
+    expect(["cinema-home-list", "cinema-home-scroll", "cinema-home-options"].map((id) => Math.round(box(app, id).y))).toEqual(before);
+    silent(app);
   });
 
-test("Home's panel follows the selection and each press acts on its own station", async () => {
-  const app = await split();
+test("Home lets the picture through only while one plays, and moves on without tuning", async () => {
+  const app = await picture();
+  const opaque = ground(app);
+  expect(app.count("id:cinema-home-ground")).toBe(1);
+  await app.press("id:do-play");
+  expect(app.count("id:cinema-home-ground")).toBe(0);
+  expect(ground(app) !== opaque).toBe(true);
+  expect(app.count("text:Watch full screen")).toBe(1);
+  expect(app.count("id:cinema-home-play")).toBe(0);
+  await app.press("id:cinema-guide-preview");
+  expect(last(app)).toBe("player");
+  // Another channel is chosen: the picture stays, and Home says whose it is.
+  await app.press("id:do-down");
+  expect(app.texts()).toContain("Picture from Station 0");
+  expect(app.count("id:cinema-home-play")).toBe(1);
+  await app.press("id:cinema-guide-preview");
+  expect(last(app)).toBe("player");
+  for (let i = 0; i < 20; i++) await app.press("id:do-wheel");
+  expect(app.texts()).toContain("Picture from another channel");
+  silent(app);
+});
+
+test("each press on Home acts on its own station", async () => {
+  const app = await picture();
   await app.press("id:do-keys");
   for (let i = 0; i < 12; i++) await app.press("id:do-down");
-  expect(app.count("id:cinema-home-title >> text:Show 12 at 19:00") + app.count("text:Show 12 at 19:00") >= 2).toBe(true);
+  // Patina's own journeys look for the chosen channel here.
+  expect(app.count("id:cinema-home-focus >> text:Station 12")).toBe(1);
   await app.press("id:cinema-home-play");
   expect(last(app)).toBe("TUNE 12");
   await app.press("id:cinema-home-options");
   expect(last(app)).toBe("menu 12");
-  for (let i = 0; i < 9; i++) {
-    const station = /Station (\d+)/.exec(JSON.stringify(app.accessibility("id:cinema-guide-" + i)))![1]!;
+  const names = strip(app);
+  for (let i = 0; i < names.length; i++) {
     await app.press(`id:cinema-guide-${i} >> role:button`);
-    expect(last(app)).toBe("TUNE " + station);
+    expect(last(app)).toBe("TUNE " + names[i]);
   }
   await app.press("id:cinema-home-guide");
   expect(app.count("id:cinema-live-home")).toBe(0);
@@ -664,37 +702,38 @@ test("Home's panel follows the selection and each press acts on its own station"
 });
 
 test("Home says On now only while it is, and measures by the clock", async () => {
-  const app = await split();
+  const app = await picture();
   expect(app.texts()).toContain("On now");
   expect(app.count("id:cinema-aired-0")).toBe(1);
   await app.press("id:do-later");
   await app.press("id:do-later");
   expect(app.texts()).toContain("At 20:15");
   expect(app.texts().includes("On now")).toBe(false);
-  expect(app.count("id:cinema-aired-0")).toBe(0);
-  expect(app.count("id:cinema-home-aired")).toBe(0);
+  expect(app.count("id:cinema-aired-0") + app.count("id:cinema-home-aired")).toBe(0);
   expect(app.texts().includes("LIVE")).toBe(false);
 });
 
-test("Home under a menu keeps its rows, names nothing in its panel, and is hushed by a drawer", async () => {
-  const app = await split();
+test("Home under a menu keeps its strip and picture, and a drawer hushes it", async () => {
+  const app = await picture();
+  await app.press("id:do-play");
   for (let i = 0; i < 20; i++) await app.press("id:do-wheel");
-  const y = box(app, "cinema-guide-4").y, panel = box(app, "cinema-live-home");
+  const names = strip(app), at = box(app, "cinema-guide-2"), clear = ground(app);
   await app.press("id:do-cover");
-  near(box(app, "cinema-guide-4").y, y, 0.5);
-  expect(box(app, "cinema-live-home")).toEqual(panel);
-  expect(app.count("id:cinema-home-title") + app.count("id:cinema-home-play")).toBe(0);
+  expect(box(app, "cinema-guide-2")).toEqual(at);
+  expect(ground(app)).toBe(clear);
+  expect(app.count("id:cinema-home-title") + app.count("id:cinema-home-play") + app.count("id:cinema-guide-preview")).toBe(0);
   await app.press("id:do-cover");
-  expect(app.count("id:cinema-home-title")).toBe(1);
+  expect(strip(app)).toEqual(names);
   await app.press("id:do-drawer");
   const before = log(app);
   await app.press("id:cinema-home-options");
+  await app.press("id:cinema-guide-preview");
   expect(log(app)).toBe(before);
-  near(box(app, "cinema-guide-4").y, y, 0.5);
+  expect(box(app, "cinema-guide-2")).toEqual(at);
 });
 
-test("Home without channels says so and offers its menu", async () => {
-  const app = await split();
+test("Home without channels says so and comes back", async () => {
+  const app = await picture();
   await app.press("id:do-none");
   expect(app.texts()).toContain("No channels here");
   expect(app.count("id:cinema-guide-0") + app.count("id:cinema-home-play")).toBe(0);
@@ -702,16 +741,38 @@ test("Home without channels says so and offers its menu", async () => {
   expect(app.count("id:cinema-guide-0")).toBe(1);
 });
 
-test("only a computer's wide window has the new Home", async () => {
-  for (const [platform, width, height] of [["ios", 1024, 768], ["ios", 390, 844], ["android", 960, 540], ["macos", 600, 850]] as const) {
+test("Home's words across the top open their sections and show the keys", async () => {
+  const app = await picture();
+  const lit = () => [0, 1, 2].filter((n) => /68EFCB/i.test(String(app.viewStyle("id:cinema-nav-" + n)?.backgroundColor))).join();
+  expect(lit()).toBe("");
+  for (const n of [0, 1, 2]) {
+    await app.press("id:do-menu");
+    expect(lit()).toBe(String(n));
+  }
+  await app.press("id:cinema-nav-0");
+  expect(last(app)).toBe("open Search");
+  await app.press("id:cinema-nav-1");
+  expect(app.count("id:cinema-live-home")).toBe(0);
+});
+
+test("only a computer has the picture Home, at any width", async () => {
+  for (const [platform, width, height] of [["ios", 1024, 768], ["ios", 390, 844], ["android", 960, 540]] as const) {
     const app = await open("./App.tsx", { width, height, platform, clock: { time } });
     await app.press("id:do-home");
     expect(app.count("id:cinema-home-list")).toBe(0);
     expect(app.count("id:cinema-ruler")).toBe(1);
   }
-  const app = await split();
-  await app.setViewport(600, 850);
-  expect(app.count("id:cinema-ruler")).toBe(1);
-  await app.setViewport(1280, 850);
-  expect(app.count("id:cinema-home-list")).toBe(1);
+  const app = await picture();
+  for (const width of [600, 1280]) {
+    await app.setViewport(width, 850);
+    expect(app.count("id:cinema-home-list")).toBe(1);
+    strip(app);
+  }
+});
+
+test("only a computer asks for Left and Right along Home's strip", async () => {
+  for (const [platform, want] of [["macos", "shelf"], ["linux", "shelf"], ["ios", "rows"], ["android", "rows"]] as const) {
+    const app = await open("./App.tsx", { width: 1024, height: 768, platform, clock: { time } });
+    expect(app.count("text:" + want)).toBe(1);
+  }
 });
