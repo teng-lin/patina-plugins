@@ -172,6 +172,20 @@ const library = (): Recordings => ({
   status: "", error: "", emptyMessage: "", requirements: "", focusedTitle: "", focusedStatus: "", actions: [],
 } as Recordings);
 
+// The lists Patina opens over the guide.
+const listing = signal(false), over = signal(false), opened = signal(false), lit = signal(3), keyed = signal(false), menuing = signal("");
+const entries = (): any[] => ["Favorites", "All channels", "Generated playlist", ...(opened() ? Array.from({ length: 40 }, (_, n) => "Generated group " + n) : []), "Second playlist"]
+  .map((name, n) => ({ name, selected: n === 1, expanded: name.includes("playlist") ? name[0] === "G" && opened() : undefined,
+    choose: () => { note("choose " + name); if (name === "Generated playlist") opened.set(!opened()); }, more: n ? () => note("more " + name) : undefined }));
+const groupList = computed(() => ({ title: "Groups", closeLabel: "Close", moreLabel: "More", overPlayer: over(), keys: keyed(), focused: lit(),
+  entries: entries(), close: () => { note("close groups"); listing.set(false); } }));
+const menuRow = (title: string, extra: object = {}) => ({ kind: "item", title, detail: "", focused: false, run: () => note("menu " + title), ...extra });
+const menuFor = () => ({ title: "Amber 20", back: () => { note("menu back"); menuing.set(""); }, rows: menuing() === "long"
+  ? Array.from({ length: 40 }, (_, n) => menuRow("Choice " + n, { focused: n === 30 }))
+  : [menuRow("Remove from favorites", { focused: menuing() === "keys" }), menuRow("Record", { detail: "Late Bulletin 8 · 19:00–19:30" }), menuRow("Reorder channel"),
+    { kind: "heading", title: "Shown in", detail: "", focused: false }, menuRow("Generated channels", { checked: true }), menuRow("Second group", { checked: false }),
+    menuRow("Multiview", { run: undefined, detail: "Your playlist allows one stream" })] });
+
 const SCENES: Record<string, () => void> = {
   home: () => page.set("home"), guide: () => page.set("guide"), movies: () => page.set("movies"), movie: () => page.set("movie"),
   posters: () => page.set("posters"), few: () => { loaded.set(40); last.set(58); }, titleDown: () => title.set(title() + across()), browse: () => choosing.set(false),
@@ -180,6 +194,8 @@ const SCENES: Record<string, () => void> = {
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
   cover: () => covered.set(!covered()), late: () => { late = true; },
+  groups: () => listing.set(true), overPlayer: () => over.set(true), expand: () => opened.set(true), lit: () => { keyed.set(true); lit.set(30); },
+  menu: () => menuing.set("yes"), menuKeys: () => menuing.set("keys"), menuLong: () => menuing.set("long"),
   near: () => cursor.set(19 * 60 + 29),
   rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()), list: () => lists.set(!lists()),
 };
@@ -212,6 +228,10 @@ function Live() {
       }}</Each>
     </View>
     {() => hub() ? hubRail() : null}
+    {() => listing() ? <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>{Plugin.popups.groups(groupList)}</View> : null}
+    {() => menuing() ? <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#00000080" }}>
+      <View testID="menu-panel" style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 420, maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 16 }}>
+        {Plugin.popups.menu(menuFor() as any)}</View></View> : null}
     <View style={{ position: "absolute", top: 0, left: 0, height: 2, flexDirection: "row" }}>
       {Object.keys(SCENES).map(name => <View testID={"set-" + name} onPress={SCENES[name]} style={{ width: 2, height: 2 }} />)}
     </View>

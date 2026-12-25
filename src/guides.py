@@ -1,6 +1,7 @@
 """Verify and build experimental Patina API 5 examples with a local, trusted kit."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -22,6 +23,21 @@ EXAMPLES = {
 }
 
 
+def verify_live(kit, name, live, project):
+    """Run each file of live tests in a folder of its own, at the same time."""
+    def one(test):
+        folder = project / test.name.split(".")[0].lower()
+        folder.mkdir()
+        shutil.copyfile(project / "Plugin.tsx", folder / "Plugin.tsx")
+        shutil.copytree(kit / "patina-sdk", folder / "patina-sdk", symlinks=True)
+        shutil.copyfile(live / "App.tsx", folder / "App.tsx")
+        shutil.copyfile(test, folder / "App.test.tsx")
+        subprocess.run([sys.executable, "-B", kit / "verify.py", folder, "lab." + name, folder / "view"], check=True)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(one, sorted(live.glob("*.test.tsx"))))
+
+
 def verify(kit, name, output):
     source = EXAMPLES[name]
     tests = source.parent / "host" if source.parent.name == "experiences" else source
@@ -37,11 +53,7 @@ def verify(kit, name, output):
                             project / "timeline-view"], check=True)
             live = source / "live"
             if live.is_dir():
-                shutil.copyfile(live / "App.tsx", project / "App.tsx")
-                for test in sorted(live.glob("*.test.tsx")):
-                    shutil.copyfile(test, project / "App.test.tsx")
-                    subprocess.run([sys.executable, "-B", kit / "verify.py", project, "lab." + name,
-                                    project / (test.name.split(".")[0].lower() + "-view")], check=True)
+                verify_live(kit, name, live, project)
         # An experience can bring journeys of its own beside its plugin.
         if (source / "Guide.tsx").is_file():
             shutil.copyfile(source / "Guide.tsx", project / "App.tsx")

@@ -2097,6 +2097,115 @@ function renderRecordings(f: Recordings) {
 }
 
 
+// The lists that open over the guide. Patina holds their contents, keys and
+// rules, and places its own rows of the reorder page on `popupLook.panel`.
+// The types are here because the released kit has no `popups` yet.
+type PopupEntry = Readonly<{ name: string; expanded?: boolean; selected: boolean; choose: Command; more?: Command }>;
+type PopupGroups = Readonly<{ title: string; closeLabel: string; moreLabel: string; overPlayer: boolean; keys: boolean;
+  focused: number; entries: readonly PopupEntry[]; close: Command }>;
+type PopupMenu = Readonly<{ title: string; back: Command; rows: readonly Readonly<{ kind: "heading" | "info" | "item"; title: string;
+  detail: string; focused: boolean; checked?: boolean; run?: Command; more?: Command }>[] }>;
+const popupPanel = "#1B1A1F";
+const popupLook = { panel: popupPanel, text: gText, muted: gMuted, button: "#2C2B31", focus: gText, focusText: gInk, accent: gText, radius: 14 } as const;
+const popupCard = { borderRadius: 20, borderWidth: 1, borderColor: mLine, backgroundColor: popupPanel, overflow: "hidden" } as const;
+const popupRow = 48;
+// Under the button that opens it. Each page of the guide says where that is.
+let groupsAt = { left: 22, top: 70 };
+
+function popupGroups(read: () => PopupGroups) {
+  const count = computed(() => read().entries.length);
+  const at = (place: number) => read().entries[place];
+  const place = untracked(() => read().overPlayer) ? { left: 22, top: 22 } : groupsAt;
+  const width = () => Math.min(380, windowSize().width - 24);
+  const top = () => Math.min(place.top, Math.max(12, windowSize().height - 420));
+  let list: ListRef | null = null;
+  effect(() => {
+    const index = read().focused;
+    if (read().keys) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+  });
+  return (
+    <View style={{ flex: 1 }}>
+      <View testID="uhf-groups-away" accessible role="button" accessibilityLabel={read().closeLabel} onPress={() => read().close()}
+        style={{ ...mFill, backgroundColor: "#00000099" }} />
+      <View testID="uhf-groups" style={{ ...popupCard, position: "absolute", width: width(), top: top(),
+        left: Math.max(12, Math.min(place.left, windowSize().width - width() - 12)),
+        height: Math.min(windowSize().height - top() - 16, count() * popupRow + 58), padding: 8 }}>
+        <Text accessible role="header" style={{ height: 40, lineHeight: 40, paddingHorizontal: 12, color: gMuted, fontSize: 14, fontWeight: "600" }}>
+          {read().title}
+        </Text>
+        <List ref={(node: ListRef | null) => { list = node; }} each={Array.from({ length: count() }, (_, index) => index)}
+          keyExtractor={(index) => String(index)} estimatedItemSize={popupRow}
+          initialScrollIndex={Math.max(0, untracked(() => read().focused) - 3)} style={{ flex: 1 }}>
+          {(index) => {
+            const entry = computed(() => at(index()));
+            const focused = computed(() => read().keys && read().focused === index());
+            const on = computed(() => !!entry()?.selected);
+            const ink = () => focused() ? gInk : gText;
+            return (
+              <View style={{ height: popupRow, flexDirection: "row", alignItems: "center", borderRadius: 13,
+                backgroundColor: focused() ? gText : on() ? "#FFFFFF24" : "transparent" }}>
+                <View testID={"uhf-group-" + index()} accessible role="button" accessibilityLabel={entry()?.name ?? ""}
+                  accessibilityState={entry()?.expanded === undefined ? { selected: on() } : { selected: on(), expanded: entry()!.expanded! }}
+                  onPress={() => at(index())?.choose()} onLongPress={() => at(index())?.more?.()} onContextMenu={() => at(index())?.more?.()}
+                  hoverStyle={{ backgroundColor: focused() ? gText : "#FFFFFF1A" }}
+                  style={{ flex: 1, minWidth: 0, height: popupRow, borderRadius: 13, paddingHorizontal: 12, gap: 10, flexDirection: "row", alignItems: "center" }}>
+                  {() => entry()?.expanded === undefined ? null
+                    : <Text accessibilityElementsHidden style={{ width: 14, color: focused() ? gInk : gMuted, fontSize: 13 }}>{entry()?.expanded ? "▾" : "▸"}</Text>}
+                  <Text style={{ flex: 1, minWidth: 0, color: ink(), fontSize: 16, fontWeight: on() || focused() ? "700" : "500",
+                    numberOfLines: 1, textOverflow: "ellipsis" }}>{(entry()?.name ?? "").replace(/^[▸▾]\s*/, "")}</Text>
+                </View>
+                {() => entry()?.more ? <View testID={"uhf-group-more-" + index()} accessible role="button"
+                  accessibilityLabel={read().moreLabel + " · " + (entry()?.name ?? "")} onPress={() => at(index())?.more?.()}
+                  hoverStyle={{ backgroundColor: focused() ? "#0000001A" : "#FFFFFF1A" }}
+                  style={{ width: 48, height: popupRow, borderRadius: 13, alignItems: "center", justifyContent: "center" }}>
+                  <Text accessibilityElementsHidden style={{ color: focused() ? gInk : gMuted, fontSize: 14 }}>•••</Text>
+                </View> : null}
+              </View>
+            );
+          }}
+        </List>
+      </View>
+    </View>
+  );
+}
+
+function popupMenu(menu: PopupMenu) {
+  return (
+    <View style={{ flex: 1, minHeight: 0, justifyContent: "center" }}>
+      <View testID="uhf-menu-away" accessibilityElementsHidden onPress={menu.back} style={mFill} />
+      <View testID="uhf-menu" style={{ ...popupCard, flexShrink: 1, minHeight: 0, padding: 8 }}>
+        {menu.title ? <Text testID="menu-title" accessible role="header" style={{ color: gText, fontSize: 19, fontWeight: "700",
+          paddingHorizontal: 12, paddingVertical: 10, flexShrink: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>{menu.title}</Text> : null}
+        <Scroll style={{ flexShrink: 1, minHeight: 0 }}>
+          {menu.rows.map((row) => {
+            const color = row.focused ? gInk : row.kind !== "item" ? gMuted : row.run ? gText : "#FFFFFF66";
+            const item = row.kind === "item";
+            return (
+              <View {...gReveal(row.focused)} accessible role={item ? row.checked === undefined ? "menuitem" : "checkbox" : row.kind === "heading" ? "header" : "text"}
+                accessibilityLabel={gJoin([row.title, row.detail], " · ")} disabled={item && !row.run}
+                accessibilityState={row.checked === undefined ? { selected: row.focused } : { selected: row.focused, checked: row.checked }}
+                onPress={row.run} onLongPress={row.more} onContextMenu={row.more}
+                hoverStyle={row.run && !row.focused ? { backgroundColor: "#FFFFFF1A" } : undefined}
+                style={{ minHeight: item ? 46 : 34, borderRadius: 13, paddingHorizontal: 12, paddingVertical: item ? 7 : 5, flexDirection: "row",
+                  alignItems: "center", gap: 12, backgroundColor: row.focused ? gText : "transparent" }}>
+                {row.checked === undefined ? null : <View style={{ width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: color,
+                  alignItems: "center", justifyContent: "center", backgroundColor: row.checked ? color : "transparent" }}>
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: row.focused ? gText : gInk }}>{row.checked ? "✓" : ""}</Text>
+                </View>}
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={{ color, fontSize: item ? 16 : 13, fontWeight: item ? "500" : "600" }}>{row.title}</Text>
+                  {row.detail ? <Text style={{ color: row.focused ? "#333333" : gMuted, fontSize: 13 }}>{row.detail}</Text> : null}
+                </View>
+              </View>
+            );
+          })}
+        </Scroll>
+      </View>
+    </View>
+  );
+}
+
+export const popups = { look: popupLook, groups: popupGroups, menu: popupMenu } as const;
 export const guideLayout = "backdrop";
 // Keep the picture in Patina's preview corner, as the Sports hub does. A host
 // that does not know this option still lays the picture under the whole page.
@@ -3372,6 +3481,12 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
   const tools = scheduleTools(read, wide);
   // Beside a phone's small picture there is no room for the buttons.
   const below = beside && !wide;
+  untracked(() => {
+    const { x, width } = slot(), phone = beside && onPhone();
+    groupsAt = below ? { left: 10, top: slotBottom(slot()) + 50 }
+      : { left: beside ? x + width + (wide ? 22 : 10) : 10,
+        top: (beside ? 12 : slotBottom(slot())) + (phone ? 46 : !beside || windowSize().height < 590 ? 108 : 168) + 60 };
+  });
   return (
     <View testID="uhf-guide" style={{ flex: 1, minHeight: 0 }}>
       {aroundPicture(slot, playing, "#101015", "#090910DF")}
