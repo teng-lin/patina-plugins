@@ -1,6 +1,6 @@
-import { PanResponder, platform, cleanup, computed, effect, pixelRatio, signal, untracked, Image, Scroll, Text, View, type ViewRef, type ScrollRef, type GestureResponderEvent, type PressEvent, type WheelEvent, windowSize } from "nsh";
+import { PanResponder, platform, cleanup, computed, effect, pixelRatio, signal, untracked, Image, List, Scroll, Text, View, type ViewRef, type ScrollRef, type ListRef, type GestureResponderEvent, type PressEvent, type WheelEvent, windowSize } from "nsh";
 import { createGuideInput, createTheme, recycledKeys } from "patina-sdk";
-import type { Browse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
+import type { Browse as KitBrowse, Command, Control, Detail, Guide, Recordings, Views } from "patina-sdk";
 export const api = 5;
 
 const gInk = "#000000";
@@ -175,11 +175,30 @@ function gListing(row?: Guide["rows"][number]) {
     : { title: "", timeSpan: "", live: false };
 }
 
-function gSummary(read: () => Guide, wide: boolean, beside: boolean) {
+const onPhone = () => windowSize().width < 600 || windowSize().height < 450;
+function gSummary(read: () => Guide, wide: boolean, beside: boolean, slotHeight: number) {
   const current = computed(() => read().rows.find((row) => row.focused));
   const listing = () => gListing(current());
   const short = !beside || windowSize().height < 590;
   const size = short ? 21 : wide ? 29 : 23;
+  // A phone keeps its height for the channels: what is on, and what follows.
+  if (beside && onPhone()) {
+    const upright = windowSize().width < 600;
+    return (
+      <View testID="uhf-summary" style={{height:upright?slotHeight:46,flexShrink:0,overflow:"hidden",justifyContent:"center",gap:3}}>
+        <Text style={{fontSize:13,lineHeight:17,color:"#D2D3DC",numberOfLines:1,textOverflow:"ellipsis"}}>
+          {gJoin([listing().title ? read().channel : "", listing().timeSpan]) || " "}
+        </Text>
+        <Text accessible role="header" style={{color:gText,fontSize:18,lineHeight:23,
+          fontWeight:"700",numberOfLines:upright?2:1,textOverflow:"ellipsis"}}>
+          {listing().title || read().channel || read().groups.label}
+        </Text>
+        {upright ? <Text style={{fontSize:13,lineHeight:17,color:gMuted,numberOfLines:1,textOverflow:"ellipsis"}}>
+          {read().next.title ? "Next  ·  " + read().next.title : " "}
+        </Text> : null}
+      </View>
+    );
+  }
   return (
     <View style={{height: short ? 108 : 168, flexShrink:0, overflow:"hidden", justifyContent:"center", gap:5}}>
       <Text style={{fontSize:14,color:"#D2D3DC",numberOfLines:1,textOverflow:"ellipsis"}}>
@@ -319,29 +338,47 @@ const devicePixels = (points: number) => Math.max(1, Math.round(points * pixelRa
 
 function airRuler(time: () => string, wide: boolean, theme: TimelineTheme) {
   const scale = computed(() => airScale(time(), wide));
-  const dot = 7;
+  const dot = 7, now = airNow(time, wide);
   return <View testID="uhf-ruler" style={{flex:1,minWidth:0,height:theme().bodySize+12,pointerEvents:"none",overflow:"hidden"}}>
     {() => scale().halves.map((offset, i) => <View testID={"uhf-ruler-tick-"+i}
       style={{position:"absolute",top:0,left:scale().at(offset),width:scale().at(30)}}>
       <Text style={{color:theme().text,fontSize:theme().bodySize,fontWeight:"600",numberOfLines:1,textOverflow:"ellipsis"}}>{scale().label(offset)}</Text>
     </View>)}
-    <View testID="uhf-ruler-cursor" style={{position:"absolute",bottom:0,height:dot,width:dot,borderRadius:dot/2,
-      left:scale().at(scale().lead),marginLeft:scale().lead?(devicePixels(2)-dot)/2:0,backgroundColor:nowColor}} />
+    {() => now() === undefined ? null : <View testID="uhf-ruler-now" style={{position:"absolute",bottom:0,height:dot,width:dot,borderRadius:dot/2,
+      left:scale().at(now()!),marginLeft:now()?(devicePixels(2)-dot)/2:0,backgroundColor:nowColor}} />}
   </View>;
+}
+
+// Where the present is, in minutes from the ruler's start. The guide's time is
+// not it: that moves as the viewer looks ahead. None on another day, whose
+// label starts with its name.
+function airNow(time: () => string, wide: boolean) {
+  // Time passes also while the guide stays where it is.
+  const beat = signal(0);
+  const timer = setInterval(() => beat.set(untracked(beat) + 1), 15000);
+  cleanup(() => clearInterval(timer));
+  return computed(() => {
+    beat();
+    const label = time().trim(), minutes = /^\d/.test(label) ? clockMinutes(label) : undefined;
+    if (minutes === undefined) return;
+    const clock = new Date(), now = clock.getHours() * 60 + clock.getMinutes() - minutes + minutes % 30;
+    return now >= 0 && now < (wide ? 90 : 60) ? now : undefined;
+  });
 }
 
 // The lines run over every row and the gaps between them, above the cells.
 function airLines(time: () => string, wide: boolean, drift: () => number) {
   const scale = computed(() => airScale(time(), wide));
-  // A half hour this close to the guide's time would look like a second line.
-  const halves = computed(() => scale().halves.filter(offset => Math.abs(offset - scale().lead) > 2));
+  const now = airNow(time, wide);
+  // A half hour this close to the present would look like a second line.
+  const halves = computed(() => scale().halves.filter(offset => now() === undefined || Math.abs(offset - now()!) > 2));
   return <View testID="uhf-lines" accessibilityElementsHidden style={{position:"absolute",top:0,bottom:0,
     left:stationWidth(wide)+columnGap,right:menuWidth+columnGap,overflow:"hidden",pointerEvents:"none"}}>
     <View style={{flex:1,left:drift()}}>
       {() => halves().map(offset => <View testID={"uhf-line-"+offset} style={{position:"absolute",top:0,bottom:0,
         width:devicePixels(1),left:scale().at(offset),backgroundColor:"#FFFFFF2E"}} />)}
-      <View testID="uhf-now-line" style={{position:"absolute",top:0,bottom:0,
-        width:devicePixels(2),left:scale().at(scale().lead),backgroundColor:nowColor}} />
+      {() => now() === undefined ? null : <View testID="uhf-now-line" style={{position:"absolute",top:0,bottom:0,
+        width:devicePixels(2),left:scale().at(now()!),backgroundColor:nowColor}} />}
     </View>
   </View>;
 }
@@ -1082,6 +1119,239 @@ function mDetail(f: Detail) {
     </View>
   );
 }
+
+// Movies and Shows on a computer: every poster in one list, under one bar.
+// The types are here because the released kit has no `Browse.grid` yet.
+type BrowseTitle = KitBrowse["cards"][number] & Readonly<{ note: string; poster: number }>;
+type Browse = Omit<KitBrowse, "tabs"> & Readonly<{
+  tabs: readonly (Control & { readonly id?: string })[];
+  grid?: Readonly<{
+    count: number;
+    columns: number;
+    focus?: number;
+    at: (place: number) => BrowseTitle | undefined;
+    show: (first: number) => void;
+    poster: (place: () => number, poster: () => number) => ReturnType<typeof View>;
+    categories: readonly Control[];
+  }>;
+}>;
+const posterGap = 20;
+const posterEdge = 32;
+const posterCaption = 54;
+
+function mCategoryLabel(f: Browse) {
+  return f.grid?.categories.find((entry) => entry.selected)?.label || f.category.label;
+}
+
+// The two pages are the title. The app's other pages show while a key is among them.
+function mPages(f: Browse) {
+  const id = "uhf-" + f.kind;
+  if (f.tabs.some((tab) => tab.focused))
+    return <View style={mRow}>{f.tabs.map((tab, index) => mAction(id + "-tab-" + index, tab))}</View>;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      {f.tabs.map((tab, index) => tab.id ? (
+        <View testID={id + "-tab-" + index} accessible role="button" accessibilityLabel={tab.label}
+          accessibilityState={{ selected: tab.selected, disabled: !tab.run }}
+          onPress={tab.selected ? undefined : tab.run} hoverStyle={tab.selected ? undefined : { opacity: 0.76 }}
+          style={{ minHeight: 44, paddingHorizontal: 8, justifyContent: "center" }}>
+          <Text style={{ color: tab.selected ? mText : "#8A868A", fontSize: 26, fontWeight: "700" }}>{tab.label}</Text>
+        </View>
+      ) : null)}
+    </View>
+  );
+}
+
+function mTitleCell(read: () => Browse, place: () => number, offer: () => string, width: () => number, poster: ReturnType<typeof View>) {
+  const title = computed((): BrowseTitle | undefined => read().grid?.at(place()));
+  const focused = computed(() => !!title()?.focused);
+  const watched = computed(() => {
+    const t = title();
+    return t ? mPercent(t.completed, t.positionSecs, t.durationSecs) : 0;
+  });
+  return (
+    <View style={{ width: width(), height: Math.round(width() * 1.5) + posterCaption }}>
+      <View testID={focused() ? "uhf-title-focus" : undefined} style={{ width: width(), height: Math.round(width() * 1.5), borderRadius: 14, overflow: "hidden", backgroundColor: "#1D1C22" }}>
+        {/* The name stands in until the poster covers it, and where there is none. */}
+        <View accessibilityElementsHidden style={{ ...mFill, alignItems: "center", justifyContent: "center", padding: 14 }}>
+          <Text style={{ color: "#8F8B92", fontSize: 16, fontWeight: "600", textAlign: "center", numberOfLines: 4, textOverflow: "ellipsis" }}>
+            {title()?.title ?? ""}
+          </Text>
+        </View>
+        <View accessibilityElementsHidden style={{ ...mFill, pointerEvents: "none" }}>{poster}</View>
+        <View accessibilityElementsHidden style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: watched() ? 5 : 0, backgroundColor: "#00000099", pointerEvents: "none" }}>
+          <View style={{ height: 5, width: `${watched()}%`, backgroundColor: "#F03255" }} />
+        </View>
+        <View style={{ ...mFill, borderRadius: 14, borderWidth: focused() ? 4 : 0, borderColor: mText, pointerEvents: "none" }} />
+      </View>
+      <View accessibilityElementsHidden style={{ height: posterCaption, paddingTop: 8, paddingHorizontal: 2, gap: 2 }}>
+        <Text style={{ color: focused() ? mText : mSoft, fontSize: 15, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {title()?.title ?? ""}
+        </Text>
+        <Text style={{ color: mDim, fontSize: 13, numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {gJoin([title()?.note ?? "", watched() === 100 ? mWatched(100) : ""])}
+        </Text>
+      </View>
+      {/* The cell goes on to another title as it scrolls. Its hit node must not. */}
+      <Each of={[offer()]} key={(o: string) => o}>{() => {
+        const t = untracked(title);
+        if (!t) return null;
+        return <View testID={"uhf-title-" + untracked(place)} accessible role="button"
+          accessibilityLabel={gJoin([t.title, t.note, mWatched(untracked(watched))], ", ")} accessibilityState={{ selected: t.focused, disabled: !t.select }}
+          onPress={t.select} hoverStyle={t.select ? { backgroundColor: "#FFFFFF1F" } : undefined}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: posterCaption, borderRadius: 14 }} />;
+      }}</Each>
+    </View>
+  );
+}
+
+function mCategories(read: () => Browse, close: () => void, left: number) {
+  const count = computed(() => read().grid?.categories.length ?? 0);
+  const at = (place: number) => read().grid?.categories[place];
+  const selected = computed(() => read().grid?.categories.findIndex((entry) => entry.selected) ?? -1);
+  let list: ListRef | null = null;
+  effect(() => {
+    const place = selected();
+    if (place >= 0) list?.scrollToIndex({ index: place, viewPosition: 0.5, animated: false });
+  });
+  return (
+    <View style={mFill}>
+      <View testID="uhf-categories-away" onPress={close} style={{ ...mFill, backgroundColor: "#00000099" }} />
+      <View testID="uhf-categories" style={{ position: "absolute", left: Math.max(12, Math.min(left, windowSize().width - 352)), top: 4, width: 340,
+        height: Math.min(windowSize().height - 110, count() * 46 + 16), borderRadius: 20, borderWidth: 1,
+        borderColor: mLine, backgroundColor: "#1B1A1F", overflow: "hidden", padding: 8 }}>
+        <List ref={(node: ListRef | null) => { list = node; }} each={Array.from({ length: count() }, (_, place) => place)}
+          keyExtractor={(place) => String(place)} estimatedItemSize={46} initialScrollIndex={Math.max(0, untracked(selected) - 4)} style={{ flex: 1 }}>
+          {(place) => {
+            const on = computed(() => selected() === place());
+            return (
+              <View testID={"uhf-category-" + place()} accessible role="button" accessibilityLabel={at(place())?.label ?? ""} accessibilityState={{ selected: on() }}
+                onPress={() => { at(place())?.run?.(); close(); }} hoverStyle={{ backgroundColor: on() ? mText : "#FFFFFF1A" }}
+                style={{ height: 46, borderRadius: 13, paddingHorizontal: 14, justifyContent: "center", backgroundColor: on() ? mText : "transparent" }}>
+                <Text style={{ color: on() ? mInk : mText, fontSize: 16, fontWeight: on() ? "700" : "500", numberOfLines: 1, textOverflow: "ellipsis" }}>
+                  {at(place())?.label ?? ""}
+                </Text>
+              </View>
+            );
+          }}
+        </List>
+      </View>
+    </View>
+  );
+}
+
+function mPosters(read: () => Browse) {
+  const id = "uhf-" + untracked(read).kind;
+  const grid = () => read().grid;
+  const columns = computed(() => Math.max(1, grid()?.columns ?? 1));
+  const count = computed(() => grid()?.count ?? 0);
+  const width = computed(() => Math.floor((windowSize().width - 2 * posterEdge - (columns() - 1) * posterGap) / columns()));
+  const pitch = computed(() => Math.round(width() * 1.5) + posterCaption + 14);
+  const rows = computed(() => Array.from({ length: Math.ceil(count() / columns()) }, (_, row) => row));
+  const poster = untracked(() => grid()!.poster);
+  let serial = 0;
+  const offer = computed(() => { read(); return ++serial; });
+  const height = signal(0);
+  const top = signal(0);
+  const picking = signal(false);
+  const opens = signal(24);
+  let list: ListRef | null = null;
+
+  // Ask before the last held row comes into view, and for more titles near the end.
+  let asked = "";
+  effect(() => {
+    const g = grid();
+    if (!g || !height() || !g.count) return;
+    const across = columns(), from = Math.max(0, Math.floor(top() / pitch()) - 1) * across;
+    const to = Math.ceil((top() + height()) / pitch() + 1) * across;
+    const held = (place: number) => place >= g.count || !!g.at(place);
+    const more = read().hasMore && to + across >= g.count && !read().loading;
+    if (held(from) && held(Math.min(to, g.count - 1)) && !more) return;
+    const want = Math.max(0, from - 2 * across), ask = want + "/" + g.count + "/" + across;
+    if (ask === asked) return;
+    asked = ask;
+    untracked(() => g.show(want));
+  });
+  // Another list starts at its top. The keys bring their title into view.
+  const shown = computed(() => [mCategoryLabel(read()), read().source.label, read().tools.map((tool) => tool.label).join()].join("/"));
+  let seen = untracked(() => ({ list: shown(), focus: grid()?.focus, across: columns() }));
+  effect(() => {
+    const now = { list: shown(), focus: grid()?.focus, across: columns() }, room = height();
+    if (!room) return;
+    const last = seen;
+    seen = now;
+    if (now.list !== last.list) { list?.scrollToOffset({ offset: 0, animated: false }); return; }
+    if (now.focus === undefined || (now.focus === last.focus && now.across === last.across)) return;
+    const row = Math.floor(now.focus / now.across), start = row * pitch(), at = untracked(top);
+    if (start < at) list?.scrollToIndex({ index: row, animated: false });
+    else if (start + pitch() > at + room) list?.scrollToIndex({ index: row, viewPosition: 1, animated: false });
+  });
+  // Opened by a press, or by keys that walk the categories. A page starts closed.
+  let chosen = false;
+  let walked = untracked(() => ({ on: read().category.focused, label: mCategoryLabel(read()) }));
+  effect(() => {
+    const now = { on: read().category.focused, label: mCategoryLabel(read()) }, last = walked;
+    walked = now;
+    if (!now.on) picking.set(false);
+    else if ((!last.on || now.label !== last.label) && !chosen) picking.set(true);
+    chosen = false;
+  });
+  const close = () => { chosen = true; picking.set(false); };
+
+  const first = computed(() => !count());
+  return (
+    // Patina gives this page no height of its own. The search field stands above it.
+    <View testID={id} style={{ width: windowSize().width, height: windowSize().height - (read().searchVisible ? 56 : 0),
+      minHeight: 0, backgroundColor: "#0B0A0D" }}>
+      <View style={{ ...mRow, paddingLeft: backLeft, paddingRight: 24, paddingTop: backTop, paddingBottom: 12, gap: 12 }}>
+        {() => backChevron(id + "-close", read().close.run)}
+        {() => mPages(read())}
+        <View style={{ width: 1, height: 24, backgroundColor: mLine }} />
+        <View onLayout={(e) => opens.set(e.bounds.origin.x)}>{() => mPill({ id: id + "-category", label: mCategoryLabel(read()) + "  ▾", name: mCategoryLabel(read()),
+          focused: read().category.focused, selected: picking(),
+          run: read().category.run && (() => { const f = untracked(read); if (untracked(picking)) return close(); f.category.run?.(); picking.set(true); }) })}</View>
+        {() => mAction(id + "-source", read().source, "Source")}
+        <View style={{ flex: 1 }} />
+        {() => read().retry.run ? mAction(id + "-retry", read().retry, "Retry") : null}
+        {() => <View style={mRow}>{read().tools.map((tool, index) => mAction(id + "-tool-" + index, tool))}</View>}
+      </View>
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <View onLayout={(e) => height.set(e.bounds.size.height)} style={{ flex: 1, minHeight: 0 }}>
+          <List testID="uhf-posters" ref={(node: ListRef | null) => { list = node; }} each={rows()} keyExtractor={(row) => String(row)}
+            estimatedItemSize={pitch()} contentStyle={{ paddingHorizontal: posterEdge, paddingTop: 6, paddingBottom: 24 }}
+            onScroll={(e) => top.set(Math.max(0, e.offset.y))} style={{ flex: 1 }}>
+            {(row) => (
+              <View style={{ height: pitch(), flexDirection: "row", gap: posterGap }}>
+                <Each of={Array.from({ length: columns() }, (_, column) => column)} key={(column: number) => column}>{(item) => {
+                  const place = computed(() => row() * columns() + item());
+                  return mTitleCell(read, place, () => offer() + "/" + place(), width,
+                    poster(place, () => grid()?.at(place())?.poster ?? 0));
+                }}</Each>
+              </View>
+            )}
+          </List>
+        </View>
+        {() => first() ? (
+          <View style={{ ...mFill, alignItems: "center", justifyContent: "center", gap: 16, padding: 32 }}>
+            {mNote(read().emptyText || read().status || (read().loading ? "Loading titles…" : "No titles in this view"))}
+            {mAction(id + "-empty-action", read().emptyAction)}
+          </View>
+        ) : null}
+        {() => picking() && grid() ? mCategories(read, close, untracked(opens)) : null}
+      </View>
+    </View>
+  );
+}
+
+const mWide = platform.idiom === "desktop";
+/** The app then offers every title with its poster to the pages below. */
+export const mediaGrid = mWide ? "posters" : undefined;
+const mountedMedia = (read: () => Browse | Detail) => {
+  const browse = () => read() as Browse;
+  const scrolls = computed(() => { const f = read(); return f.page === "browse" && !!f.grid; });
+  return <View style={{ width: "100%", height: "100%", minHeight: 0 }}>{() => scrolls() ? untracked(() => mPosters(browse)) : renderMedia(read())}</View>;
+};
+export const mountedViews = mWide ? { movies: mountedMedia, shows: mountedMedia } : {};
 
 function renderMedia(f: Browse | Detail) {
   return f.page === "detail" ? mDetail(f) : mBrowse(f);
@@ -1845,6 +2115,115 @@ function renderRecordings(f: Recordings) {
 }
 
 
+// The lists that open over the guide. Patina holds their contents, keys and
+// rules, and places its own rows of the reorder page on `popupLook.panel`.
+// The types are here because the released kit has no `popups` yet.
+type PopupEntry = Readonly<{ name: string; expanded?: boolean; selected: boolean; choose: Command; more?: Command }>;
+type PopupGroups = Readonly<{ title: string; closeLabel: string; moreLabel: string; overPlayer: boolean; keys: boolean;
+  focused: number; entries: readonly PopupEntry[]; close: Command }>;
+type PopupMenu = Readonly<{ title: string; back: Command; rows: readonly Readonly<{ kind: "heading" | "info" | "item"; title: string;
+  detail: string; focused: boolean; checked?: boolean; run?: Command; more?: Command }>[] }>;
+const popupPanel = "#1B1A1F";
+const popupLook = { panel: popupPanel, text: gText, muted: gMuted, button: "#2C2B31", focus: gText, focusText: gInk, accent: gText, radius: 14 } as const;
+const popupCard = { borderRadius: 20, borderWidth: 1, borderColor: mLine, backgroundColor: popupPanel, overflow: "hidden" } as const;
+const popupRow = 48;
+// Under the button that opens it. Each page of the guide says where that is.
+let groupsAt = { left: 22, top: 70 };
+
+function popupGroups(read: () => PopupGroups) {
+  const count = computed(() => read().entries.length);
+  const at = (place: number) => read().entries[place];
+  const place = untracked(() => read().overPlayer) ? { left: 22, top: 22 } : groupsAt;
+  const width = () => Math.min(380, windowSize().width - 24);
+  const top = () => Math.min(place.top, Math.max(12, windowSize().height - 420));
+  let list: ListRef | null = null;
+  effect(() => {
+    const index = read().focused;
+    if (read().keys) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+  });
+  return (
+    <View style={{ flex: 1 }}>
+      <View testID="uhf-groups-away" accessible role="button" accessibilityLabel={read().closeLabel} onPress={() => read().close()}
+        style={{ ...mFill, backgroundColor: "#00000099" }} />
+      <View testID="uhf-groups" style={{ ...popupCard, position: "absolute", width: width(), top: top(),
+        left: Math.max(12, Math.min(place.left, windowSize().width - width() - 12)),
+        height: Math.min(windowSize().height - top() - 16, count() * popupRow + 58), padding: 8 }}>
+        <Text accessible role="header" style={{ height: 40, lineHeight: 40, paddingHorizontal: 12, color: gMuted, fontSize: 14, fontWeight: "600" }}>
+          {read().title}
+        </Text>
+        <List ref={(node: ListRef | null) => { list = node; }} each={Array.from({ length: count() }, (_, index) => index)}
+          keyExtractor={(index) => String(index)} estimatedItemSize={popupRow}
+          initialScrollIndex={Math.max(0, untracked(() => read().focused) - 3)} style={{ flex: 1 }}>
+          {(index) => {
+            const entry = computed(() => at(index()));
+            const focused = computed(() => read().keys && read().focused === index());
+            const on = computed(() => !!entry()?.selected);
+            const ink = () => focused() ? gInk : gText;
+            return (
+              <View style={{ height: popupRow, flexDirection: "row", alignItems: "center", borderRadius: 13,
+                backgroundColor: focused() ? gText : on() ? "#FFFFFF24" : "transparent" }}>
+                <View testID={"uhf-group-" + index()} accessible role="button" accessibilityLabel={entry()?.name ?? ""}
+                  accessibilityState={entry()?.expanded === undefined ? { selected: on() } : { selected: on(), expanded: entry()!.expanded! }}
+                  onPress={() => at(index())?.choose()} onLongPress={() => at(index())?.more?.()} onContextMenu={() => at(index())?.more?.()}
+                  hoverStyle={{ backgroundColor: focused() ? gText : "#FFFFFF1A" }}
+                  style={{ flex: 1, minWidth: 0, height: popupRow, borderRadius: 13, paddingHorizontal: 12, gap: 10, flexDirection: "row", alignItems: "center" }}>
+                  {() => entry()?.expanded === undefined ? null
+                    : <Text accessibilityElementsHidden style={{ width: 14, color: focused() ? gInk : gMuted, fontSize: 13 }}>{entry()?.expanded ? "▾" : "▸"}</Text>}
+                  <Text style={{ flex: 1, minWidth: 0, color: ink(), fontSize: 16, fontWeight: on() || focused() ? "700" : "500",
+                    numberOfLines: 1, textOverflow: "ellipsis" }}>{(entry()?.name ?? "").replace(/^[▸▾]\s*/, "")}</Text>
+                </View>
+                {() => entry()?.more ? <View testID={"uhf-group-more-" + index()} accessible role="button"
+                  accessibilityLabel={read().moreLabel + " · " + (entry()?.name ?? "")} onPress={() => at(index())?.more?.()}
+                  hoverStyle={{ backgroundColor: focused() ? "#0000001A" : "#FFFFFF1A" }}
+                  style={{ width: 48, height: popupRow, borderRadius: 13, alignItems: "center", justifyContent: "center" }}>
+                  <Text accessibilityElementsHidden style={{ color: focused() ? gInk : gMuted, fontSize: 14 }}>•••</Text>
+                </View> : null}
+              </View>
+            );
+          }}
+        </List>
+      </View>
+    </View>
+  );
+}
+
+function popupMenu(menu: PopupMenu) {
+  return (
+    <View style={{ flex: 1, minHeight: 0, justifyContent: "center" }}>
+      <View testID="uhf-menu-away" accessibilityElementsHidden onPress={menu.back} style={mFill} />
+      <View testID="uhf-menu" style={{ ...popupCard, flexShrink: 1, minHeight: 0, padding: 8 }}>
+        {menu.title ? <Text testID="menu-title" accessible role="header" style={{ color: gText, fontSize: 19, fontWeight: "700",
+          paddingHorizontal: 12, paddingVertical: 10, flexShrink: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>{menu.title}</Text> : null}
+        <Scroll style={{ flexShrink: 1, minHeight: 0 }}>
+          {menu.rows.map((row) => {
+            const color = row.focused ? gInk : row.kind !== "item" ? gMuted : row.run ? gText : "#FFFFFF66";
+            const item = row.kind === "item";
+            return (
+              <View {...gReveal(row.focused)} accessible role={item ? row.checked === undefined ? "menuitem" : "checkbox" : row.kind === "heading" ? "header" : "text"}
+                accessibilityLabel={gJoin([row.title, row.detail], " · ")} disabled={item && !row.run}
+                accessibilityState={row.checked === undefined ? { selected: row.focused } : { selected: row.focused, checked: row.checked }}
+                onPress={row.run} onLongPress={row.more} onContextMenu={row.more}
+                hoverStyle={row.run && !row.focused ? { backgroundColor: "#FFFFFF1A" } : undefined}
+                style={{ minHeight: item ? 46 : 34, borderRadius: 13, paddingHorizontal: 12, paddingVertical: item ? 7 : 5, flexDirection: "row",
+                  alignItems: "center", gap: 12, backgroundColor: row.focused ? gText : "transparent" }}>
+                {row.checked === undefined ? null : <View style={{ width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: color,
+                  alignItems: "center", justifyContent: "center", backgroundColor: row.checked ? color : "transparent" }}>
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: row.focused ? gText : gInk }}>{row.checked ? "✓" : ""}</Text>
+                </View>}
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={{ color, fontSize: item ? 16 : 13, fontWeight: item ? "500" : "600" }}>{row.title}</Text>
+                  {row.detail ? <Text style={{ color: row.focused ? "#333333" : gMuted, fontSize: 13 }}>{row.detail}</Text> : null}
+                </View>
+              </View>
+            );
+          })}
+        </Scroll>
+      </View>
+    </View>
+  );
+}
+
+export const popups = { look: popupLook, groups: popupGroups, menu: popupMenu } as const;
 export const guideLayout = "backdrop";
 // Keep the picture in Patina's preview corner, as the Sports hub does. A host
 // that does not know this option still lays the picture under the whole page.
@@ -1883,6 +2262,12 @@ function routeButton(read: () => Guide, offer: (f: Guide) => Command | undefined
   </Each>;
 }
 
+// Patina's mark, from art/icon/glyph.svg in patina-iptv.
+const patinaMark = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='16' y='30' width='68' height='54' rx='11' fill='none' stroke='%23E8EDF0' stroke-width='5'/><g fill='none' stroke='%23E8EDF0' stroke-width='5' stroke-linecap='round'><path d='M28 84L24 92'/><path d='M72 84L76 92'/></g><g fill='none' stroke='%239CCBEB' stroke-width='3.5' stroke-linecap='round'><path d='M50 27L37 10'/><path d='M50 27L65 6'/></g><circle cx='37' cy='10' r='2.8' fill='%239CCBEB'/><circle cx='65' cy='6' r='2.8' fill='%239CCBEB'/><path d='M44.5 27.5A5.5 5.5 0 0 1 55.5 27.5Z' fill='%23E8EDF0'/><g transform='translate(38.15 40.647) scale(0.237)' fill='none' stroke='%23E8EDF0' stroke-width='14'><circle cx='50' cy='50' r='43'/><path d='M7 0V145'/></g><circle cx='75' cy='75' r='3' fill='%239CCBEB'/></svg>";
+
+// Settings stands at the foot of the menu, as on Patina's own panel.
+const atFoot = (item: Section) => !!item.bottom;
+
 function homeFacts(f: Guide) {
   const { width, height } = windowSize();
   const wide = width - f.columnsWidth >= 820;
@@ -1908,16 +2293,15 @@ function homeFacts(f: Guide) {
       ? f.allChannels
       : undefined;
   const listID = f.favorites?.run ? "uhf-home-favorites" : "uhf-home-all";
-  const addRef = gReveal(!!f.addPlaylist?.focused);
   const listRef = gReveal(!!f.listFocus);
   // Every entry fits when 44 pt rows can. A longer menu scrolls.
-  const entries = 1 + nav.length + (list ? 1 : 0) + (f.addPlaylist ? 1 : 0);
+  const entries = 1 + nav.length + (list ? 1 : 0);
   const head = height < 860 ? 6 : 16;
-  const room = height - 36 - 24 - 30 - 2 * head;
+  const room = height - 36 - 20 - 40 - 2 * head;
   const gap = room / entries >= 49 ? 5 : 2;
-  const row = Math.max(44, Math.min(width * 0.034, room / entries - gap));
-  const menu = {head, gap, row, text: Math.max(16, Math.min(18, row * 0.42))};
-  return {menu,f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef};
+  const row = Math.max(44, Math.min(width * 0.03, room / entries - gap));
+  const menu = {head, gap, row, text: Math.max(15, Math.min(17, row * 0.34))};
+  return {menu,f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,listRef};
 }
 
 // Android still presses a row when the finger that went down on it panned
@@ -1964,7 +2348,7 @@ function mountedHome(read: LiveGuide) {
   const wheel = shelfWheel(read);
   // Home has no picture: the page covers the player, so the menu has the whole
   // height. The one video surface stays where it is, playing behind the page.
-  const navWidth = () => Math.max(212, Math.min(256, windowSize().width * 0.18));
+  const navWidth = () => Math.max(208, Math.min(228, windowSize().width * 0.155));
   const shelfHeight = cardWidth * 0.48 + 80;
   // Only the drawing side differs: a finger drags the cards, a wheel steps them.
   const shelfFrame = (cards: any) => glide ? (
@@ -1997,7 +2381,7 @@ function mountedHome(read: LiveGuide) {
       ])
 )}
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-{part(({f,height,wide,nav,openGuide,list,listID,addRef,listRef,menu})=><>
+{part(({f,height,wide,nav,openGuide,list,listID,listRef,menu})=><>
           {wide && nav.length ? (
             <Scroll scrollbar={false}
               style={{ width: navWidth(), flexShrink: 0, marginLeft: 18, marginVertical: 18 }}>
@@ -2007,8 +2391,8 @@ function mountedHome(read: LiveGuide) {
                 backgroundColor: "#1F191ACC",
                 borderColor: "#FFFFFF22",
                 borderWidth: 1,
-                borderRadius: 26,
-                padding: 12,
+                borderRadius: 24,
+                padding: 10,
                 gap: menu.gap,
               }}
             >
@@ -2017,13 +2401,11 @@ function mountedHome(read: LiveGuide) {
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  paddingHorizontal: 18,
+                  paddingHorizontal: 12,
                   paddingVertical: menu.head,
                 }}
               >
-                <Text style={{ fontSize: 24, fontWeight: "900", color: gText }}>
-                  PATINA
-                </Text>
+                <Image testID="uhf-home-logo" src={patinaMark} accessibilityLabel="Patina" style={{ width: 40, height: 40 }} />
                 {gLine(f.time, 15)}
               </View>
               <View
@@ -2037,10 +2419,10 @@ function mountedHome(read: LiveGuide) {
                   height: menu.row,
                   minHeight: 44,
                   borderRadius: 34,
-                  paddingHorizontal: 18,
+                  paddingHorizontal: 12,
                   backgroundColor: "#FFFFFF18",
                   flexDirection: "row",
-                  gap: 16,
+                  gap: 13,
                   alignItems: "center",
                 }}
               >
@@ -2051,7 +2433,9 @@ function mountedHome(read: LiveGuide) {
                   gText,
                 )}
               </View>
-              {nav.map((item, n) => {
+              {[...nav.keys()].sort((a, b) => Number(atFoot(nav[a]!)) - Number(atFoot(nav[b]!))).map((n, place, all) => {
+                const item = nav[n]!;
+                const foot = atFoot(item) && (!place || !atFoot(nav[all[place - 1]!]!));
                 const active = f.destinationFocus === n + 1;
                 const reveal = gReveal(active);
                 const color = active ? gInk : "#E1DCDB";
@@ -2069,11 +2453,11 @@ function mountedHome(read: LiveGuide) {
                       backgroundColor: active ? gText : "transparent",
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 12,
+                      gap: 10,
                       height: menu.row,
                       minHeight: 44,
                       borderRadius: 34,
-                      paddingHorizontal: 18,
+                      paddingHorizontal: 12,
                     }}
                   >
                     <Image
@@ -2104,10 +2488,10 @@ function mountedHome(read: LiveGuide) {
                         style={{
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 12,
+                          gap: 10,
                           minHeight: 44,
                           height: menu.row,
-                          paddingHorizontal: 18,
+                          paddingHorizontal: 12,
                           borderRadius: 28,
                           backgroundColor: f.listFocus ? gText : "transparent",
                         }}
@@ -2125,41 +2509,13 @@ function mountedHome(read: LiveGuide) {
                       </View>
                     ) : null}
                   </View>
-                ) : (
+                ) : foot ? <>
+                  <View style={{ flex: 1 }} />
+                  {button}
+                </> : (
                   button
                 );
               })}
-              {f.addPlaylist ? (
-                <View
-                  testID="uhf-add-playlist"
-                  accessible
-                  role="button"
-                  accessibilityLabel={f.addPlaylist.label}
-                  onPress={f.addPlaylist.run}
-                  ref={addRef.ref}
-                  onLayout={addRef.onLayout}
-                  hoverStyle={{ opacity: 0.76 }}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 12,
-                    minHeight: 44,
-                    height: menu.row,
-                    paddingHorizontal: 18,
-                    borderRadius: 28,
-                    backgroundColor: f.addPlaylist.focused
-                      ? gText
-                      : "transparent",
-                  }}
-                >
-                  {gLine("＋", 20, f.addPlaylist.focused ? gInk : gText)}
-                  {gLine(
-                    f.addPlaylist.label,
-                    menu.text,
-                    f.addPlaylist.focused ? gInk : gText,
-                  )}
-                </View>
-              ) : null}
             </View>
             </Scroll>
           ) : null}
@@ -2170,7 +2526,7 @@ function mountedHome(read: LiveGuide) {
         contentStyle={{ padding: wide ? 18 : 10, paddingLeft: wide ? 32 : 10 }}
       >
           <View style={{ flex: 1, minWidth: 0, gap: short ? 8 : 12 }}>
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
+{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,listRef})=><>
             {!wide ? (
               <View style={{height:48,flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:8}}>
                 <Text accessible role="header" style={{fontSize:26,fontWeight:"800",color:gText}}>Home</Text>
@@ -2187,7 +2543,7 @@ function mountedHome(read: LiveGuide) {
                 paddingLeft: 6,
               }}
             >
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
+{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,listRef})=><>
               <View
                 style={{
                   alignSelf: "flex-start",
@@ -2251,7 +2607,7 @@ function mountedHome(read: LiveGuide) {
                   paddingTop: 8,
                 }}
               >
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
+{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,listRef})=><>
                 {current?.select ? (
                   <View
                     testID="uhf-home-primary"
@@ -2287,12 +2643,12 @@ function mountedHome(read: LiveGuide) {
                 {gStep("uhf-guide-preview", "Open player", f.preview.open)}
 </>)}
                 {routeButton(read, f => f.switchPage, (run, keys) => gPill("uhf-home-guide", "TV Guide", run, undefined, "TV Guide", 13, keys))}
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
+{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,listRef})=><>
                 {gStep("uhf-home-menu", "•••", current?.menu, "Channel options")}
 </>)}
               </View>
             </View>
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
+{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,listRef})=><>
             <View
               style={{
                 alignSelf: "center",
@@ -2414,7 +2770,7 @@ function mountedHome(read: LiveGuide) {
           </View>
       </Scroll>
       </View>
-{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,addRef,listRef})=><>
+{part(({f,width,height,wide,current,nav,cardWidth,short,heroHeight,listing,title,openGuide,browsingMenu,list,listID,listRef})=><>
       {!wide && nav.length ? (
         <Scroll horizontal scrollbar={false} testID="uhf-home-tabs"
           style={{height:76,flexShrink:0,backgroundColor:"#141417F5",borderTopWidth:1,borderColor:"#FFFFFF1F"}}
@@ -2431,8 +2787,6 @@ function mountedHome(read: LiveGuide) {
               </View>
             ) : tab;
           })}
-          {f.addPlaylist ? compactTab("uhf-add-playlist",f.addPlaylist.label || "Add playlist",
-            "＋",f.addPlaylist.run,!!f.addPlaylist.focused) : null}
         </Scroll>
       ) : null}
 </>)}
@@ -2490,7 +2844,7 @@ function liveTile(row: () => GuideItem | undefined, width: number, height: numbe
 // id gets no identity: that row takes any free view and redraws, as today.
 type RowId = string | undefined;
 
-type Place = {view: number; offer: number; index: number; row: GuideItem};
+type Place = {view: number; offer: number | string; index: number; row: GuideItem | undefined};
 
 function liveBands(read: LiveGuide, wide: boolean, theme: TimelineTheme, drift: () => number) {
   const logo = tileLogo(read);
@@ -2511,6 +2865,80 @@ function liveBands(read: LiveGuide, wide: boolean, theme: TimelineTheme, drift: 
   const time = computed(() => read().time || "");
   const cursor = computed(() => native ? undefined : read().time);
   return <Each of={places()} key={(p: Place)=>p.view}>{p=>liveRow(p,wide,cursor,time,theme,drift,logo)}</Each>;
+}
+
+// Every channel of the list, by its place. Missing from an older Patina.
+type RowList = Readonly<{count: number; focus: number;
+  at: (place: number) => GuideItem | undefined; show: (first: number) => void}>;
+const rowList = (f: Guide) => platform.idiom === "desktop" ? (f as Guide & {list?: RowList}).list : undefined;
+
+// On a computer the rows are a list that scrolls by itself, with a cell only for
+// the channels on screen. Scrolling looks around: the selection stays, and the
+// page follows it again as soon as it moves.
+function scrolledRows(read: LiveGuide, wide: boolean, theme: TimelineTheme, lines: any) {
+  const pitch = rowHeight(wide) + rowGap;
+  const first = untracked(() => rowList(read()))!;
+  const count = computed(() => rowList(read())?.count ?? 0);
+  const places = computed(() => Array.from({length: count()}, (_, place) => place));
+  const height = signal(0);
+  const opening = Math.max(0, first.focus - 3);
+  const top = signal(opening * pitch);
+  const logo = tileLogo(read);
+  const time = computed(() => read().time || "");
+  const input = createGuideInput(read);
+  let serial = 0;
+  const offer = computed(() => { read(); return ++serial; });
+  let list: ListRef | null = null;
+  let asked = -1;
+  effect(() => {
+    const rows = rowList(read());
+    const from = Math.floor(top() / pitch), to = Math.ceil((top() + height()) / pitch);
+    if (!rows || !height()) return;
+    // Ask before the last held row comes into view.
+    const held = (place: number) => place < 0 || place >= rows.count || !!rows.at(place);
+    if (asked >= 0 && held(from) && held(from - 4) && held(to) && held(to + 3)) return;
+    const want = Math.max(0, from - 10);
+    if (want === asked) return;
+    asked = want;
+    untracked(() => rows.show(want));
+  });
+  let wheeled = 0;
+  let seen = {focus: first.focus, time: untracked(time), name: untracked(() => read().groups.label)};
+  effect(() => {
+    const f = read(), rows = rowList(f), room = height();
+    if (!rows || !room) return;
+    const now = {focus: rows.focus, time: f.time, name: f.groups.label};
+    const moved = now.focus !== seen.focus || now.name !== seen.name ||
+      (now.time !== seen.time && f.keys && Date.now() - wheeled > 300);
+    seen = now;
+    if (!moved) return;
+    const start = now.focus * pitch, at = untracked(top);
+    if (start < at) list?.scrollToIndex({index: now.focus, animated: false});
+    else if (start + pitch - rowGap > at + room) list?.scrollToIndex({index: now.focus, viewPosition: 1, animated: false});
+  });
+  // A list scrolls up and down. Sideways the wheel moves through time.
+  const wheel = (e: WheelEvent) => {
+    if (!e.modifiers.shift && Math.abs(e.delta.x) <= Math.abs(e.delta.y)) return;
+    wheeled = Date.now();
+    input.wheel()?.(e);
+  };
+  return <View onWheel={wheel} onLayout={(e) => {
+    const room = e.bounds.size.height;
+    top.set(Math.max(0, Math.min(top(), count() * pitch - rowGap - room)));
+    height.set(room);
+  }} style={{flex:1,minHeight:0}}>
+    <List testID="uhf-rows" ref={(node: ListRef | null) => { list = node; }} each={places()} keyExtractor={(place) => String(place)}
+      estimatedItemSize={rowHeight(wide)} initialScrollIndex={opening} contentStyle={{gap: rowGap}}
+      onScroll={(e) => top.set(Math.max(0, e.offset.y))} style={{flex: 1}}>
+      {(place) => {
+        // A cell goes on to another channel as it scrolls. Its hit node must not.
+        const cell = computed((): Place => ({view: 0, offer: offer() + "/" + place(), index: place(), row: rowList(read())?.at(place())}));
+        return liveRow(cell, wide, () => undefined, time, theme, () => 0, logo);
+      }}
+    </List>
+    <View style={{position:"absolute",left:0,right:0,top:0,pointerEvents:"none",overflow:"hidden",
+      height:Math.max(0,Math.min(height(),count()*pitch-rowGap-top()))}}>{lines}</View>
+  </View>;
 }
 
 function liveRow(place: () => Place, wide: boolean, cursor: () => string | undefined,
@@ -2546,7 +2974,7 @@ function liveRow(place: () => Place, wide: boolean, cursor: () => string | undef
         <Text accessible={false} style={{color:gText,fontSize:15,fontWeight:"600"}}>•••</Text>
         <Each of={[place()]} key={(p: Place)=>p.offer}>{p=>{
           const {row:item,index} = p();
-          return item.menu ? <View testID={"uhf-guide-"+index+"-menu"} accessible role="button"
+          return item?.menu ? <View testID={"uhf-guide-"+index+"-menu"} accessible role="button"
             accessibilityLabel={"Options for "+item.channel} onPress={item.menu}
             hoverStyle={{backgroundColor:"#FFFFFF16"}}
             style={{position:"absolute",top:0,bottom:0,left:0,right:0,borderRadius:22}}/> : null;
@@ -2583,7 +3011,16 @@ function quietGuide(f: Guide): Routed {
     addPlaylist: maybe(f.addPlaylist), favorites: maybe(f.favorites), allChannels: maybe(f.allChannels),
     emptyAction: calm(f.emptyAction), menu: calm(f.menu), now: calm(f.now), groups: calm(f.groups),
     preview: { ...f.preview, open: hush(f.preview.open) },
+    ...(rowList(f) ? { list: quietList(rowList(f)!, hush) } : null),
     rows: f.rows.map(row => quietRow(row, hush)) };
+}
+
+function quietList(list: RowList, hush: (run?: Command) => Command | undefined): RowList {
+  const quiet = new Map<number, GuideItem | undefined>();
+  return { ...list, at: (place) => {
+    if (!quiet.has(place)) { const row = list.at(place); quiet.set(place, row && quietRow(row, hush)); }
+    return quiet.get(place);
+  } };
 }
 
 function guideView(f: Guide) {
@@ -2599,7 +3036,7 @@ export function mountedGuide(live: LiveGuide) {
     const f = read();
     if (!f.timeline || !f.rows.length || f.emptyMessage || f.columnsWidth) return "";
     // Each already reconciles a shorter or longer nonempty window.
-    return [windowSize().width>=740,windowSize().height<590,besidePicture(pictureSlot(f))].join("/");
+    return [!!rowList(f),windowSize().width>=740,windowSize().height<590,besidePicture(pictureSlot(f))].join("/");
   });
   // Whatever changes Home's frame, or withdraws TV Guide, mounts a new button.
   const home = computed(() => {
@@ -2703,8 +3140,9 @@ function liveControl(keys: () => boolean, id: string, control: () => Control | u
     label: () => control()?.label || (run() ? fallback : "") });
 }
 
-// The slim rail: Home's menu without its labels, on Live TV and in Sports. It
-// takes the place of Patina's panel, so it lists every section of that panel.
+// The slim rail: Home's menu without its labels, on Live TV and in Sports while
+// a key is among the sections. It takes the place of Patina's panel, so it lists
+// every section of that panel.
 type RailItem = Readonly<{ label: string; icon: any; selected: boolean; focused: boolean }>;
 function railButton(item: () => RailItem | undefined, keys: () => boolean, hit: any) {
   const selected = computed(() => !!item()?.selected);
@@ -2744,6 +3182,8 @@ type SectionRail = Readonly<{
   items: readonly (RailItem & Readonly<{ bottom: boolean; run: Command }>)[];
 }>;
 type Section = NonNullable<Guide["navigation"]>[number] & Readonly<{ bottom?: boolean }>;
+// Sports has no panel at rest either. Patina gives it no room then.
+export const sectionRailAtRest = "hidden";
 export function sectionRail({ items }: SectionRail) {
   return railFrame(items.length, (n) => items[n].bottom, (n) => {
     const item = items[n];
@@ -2764,12 +3204,13 @@ function liveNavItem(read: LiveGuide, n: number, keys: () => boolean) {
     () => ({ disabled: !run(), selected: selected() }), "tab"));
 }
 
-function scheduleNav(read: LiveGuide, wide: boolean) {
+function scheduleNav(read: LiveGuide) {
   const count = computed(() => read().navigation?.length || 0);
   const last = computed(() => (read().navigation ?? []).map((item: Section) => item.bottom ? 1 : 0).join(""));
   const keys = computed(() => read().keys);
-  // A narrow page has no room to spare, but the focus is never out of sight.
-  const shown = computed(() => count() > 0 && (wide || !!read().destinationFocus));
+  // The page has no panel. A key that goes to the sections brings it, so the
+  // focus is never out of sight, and leaving takes it away again.
+  const shown = computed(() => count() > 0 && !!read().destinationFocus);
   return () => {
     const bottom = last();
     return shown() ? railFrame(count(), (n) => bottom[n] === "1", (n) => liveNavItem(read, n, keys), 6) : null;
@@ -2986,7 +3427,7 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
   ) {
     return (
       <View testID="uhf-guide" style={{ flex: 1, flexDirection: "row", backgroundColor: "#121115" }}>
-      {scheduleNav(read, wide)}
+      {scheduleNav(read)}
       <View
         style={{
           flex: 1,
@@ -3042,7 +3483,8 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
   const glide = touch ? createGlide(read, "y", () => pitch, () => track() / (wide ? 3 : 2)) : undefined;
   const drift = () => glide?.drift() ?? 0;
   const input = createGuideInput(read);
-  const bands = liveBands(read, wide, theme, drift);
+  const scrolls = !!live && f.rows.length > 0 && !!rowList(f);
+  const bands = scrolls ? null : liveBands(read, wide, theme, drift);
   const lines = f.rows.length ? airLines(() => read().time || "", wide, drift) : null;
   const back = () => { const f: Routed = read(); return f.home && (f.pageRoute ?? f.home); };
   const canGoBack = computed(() => !!back());
@@ -3053,24 +3495,30 @@ function renderSchedule(f: Guide, live?: LiveGuide) {
     {!f.rows.length && f.addPlaylist ? gControl("uhf-add-playlist", f.addPlaylist, "Add playlist") : null}
     {gControl("uhf-guide-empty-action", f.emptyAction, "Open")}
   </>;
-  const about = <>
-    {gSummary(read, wide, beside)}
-    {scheduleTools(read, wide)}
-  </>;
+  const summary = gSummary(read, wide, beside, untracked(slot).height);
+  const tools = scheduleTools(read, wide);
+  // Beside a phone's small picture there is no room for the buttons.
+  const below = beside && !wide;
+  untracked(() => {
+    const { x, width } = slot(), phone = beside && onPhone();
+    groupsAt = below ? { left: 10, top: slotBottom(slot()) + 50 }
+      : { left: beside ? x + width + (wide ? 22 : 10) : 10,
+        top: (beside ? 12 : slotBottom(slot())) + (phone ? 46 : !beside || windowSize().height < 590 ? 108 : 168) + 60 };
+  });
   return (
     <View testID="uhf-guide" style={{ flex: 1, minHeight: 0 }}>
       {aroundPicture(slot, playing, "#101015", "#090910DF")}
       <View style={{minHeight:slotBottom(slot()),flexShrink:0,flexDirection:"row"}}>
         <View style={{width:slot().x+slot().width}} />
-        {beside ? <View style={{flex:1,minWidth:0,paddingTop:12,paddingHorizontal:wide?22:10,gap:8}}>{about}</View> : null}
+        {beside ? <View style={{flex:1,minWidth:0,paddingTop:12,paddingHorizontal:wide?22:10,gap:8}}>{summary}{below ? null : tools}</View> : null}
       </View>
-      {beside ? null : <View style={{paddingHorizontal:10,gap:8,flexShrink:0}}>{about}</View>}
+      {beside && !below ? null : <View style={{paddingHorizontal:10,gap:8,flexShrink:0}}>{beside ? null : summary}{tools}</View>}
       <View style={{flex:1,minHeight:0,flexDirection:"row"}}>
         {f.columnsWidth > 0 ? <View style={{width:f.columnsWidth,flexShrink:0,pointerEvents:"none"}} /> : null}
-        {scheduleNav(read,wide)}
+        {scheduleNav(read)}
         <View style={{flex:1,minWidth:0,paddingHorizontal:wide?22:10,gap:8}}>
           {f.rows.length ? gHeading(read, wide, theme, drift, (size) => track.set(size)) : null}
-          {glide && f.rows.length ? (
+          {scrolls ? scrolledRows(read, wide, theme, lines) : glide && f.rows.length ? (
             <View testID="uhf-rows" {...glide.pan} {...panWatch} panActivation={{}} onLayout={(e) => glide.measure(e.bounds.size.height)}
               style={{flex:1,minHeight:0,overflow:"hidden"}}>
               <View style={{gap:rowGap,flexShrink:0,top:-glide.along()}}>{bands}{lines}</View>

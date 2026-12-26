@@ -19,7 +19,7 @@ const theme = { accent: "#a7d8ff", background: "#172331", text: "#ffffff", muted
 
 const focus = signal(20);
 const cursor = signal(19 * 60 + 10);
-const page = signal<"home" | "guide" | "movies" | "movie" | "recordings">("guide");
+const page = signal<"home" | "guide" | "movies" | "posters" | "movie" | "recordings">("guide");
 const playing = signal(true);
 const keys = signal(false);
 const covered = signal(false);
@@ -27,6 +27,9 @@ const corner = signal(true);
 const paint = signal(0);
 const rail = signal(0);
 const hub = signal(false);
+// Patina gives every channel, for a list that scrolls by itself.
+const lists = signal(false);
+const held = signal(0);
 const journal = signal<readonly string[]>([]);
 const note = (text: string) => journal.set([...journal(), text]);
 const control = (label: string, run?: Command, more: Partial<Control> = {}): Control =>
@@ -49,7 +52,7 @@ function previewRect() {
   const { width, height } = windowSize();
   if (!corner()) return { x: 0, y: 0, width, height };
   if (width < 600) {
-    const w = width - 24;
+    const w = Math.round(width * 0.42);
     return { x: 12, y: 12, width: w, height: Math.round(w * 9 / 16) };
   }
   const h = Math.min(Math.round(height * 0.33) - 24, Math.round(width * 0.32 * 9 / 16));
@@ -71,8 +74,7 @@ const read = computed((): Guide => {
   const move = (steps: number) => focus.set(Math.max(0, Math.min(TOTAL - 1, at + steps)));
   const size = pageRows();
   const first = Math.min(Math.max(0, at - Math.floor(size / 2)), TOTAL - size);
-  const rows = Array.from({ length: size }, (_, i) => {
-    const id = first + i;
+  const row = (id: number) => {
     const on = airing(id, now), next = airing(id, on.end);
     const span = (p: typeof on) => clock(p.start) + "–" + clock(p.end);
     const airings = [];
@@ -86,7 +88,11 @@ const read = computed((): Guide => {
       airings,
       select: offer("select " + id, () => {}), menu: offer("menu " + id, () => {}),
     };
-  });
+  };
+  const rows = Array.from({ length: size }, (_, i) => row(first + i));
+  // As in Patina, rows arrive only with a frame of their own.
+  const from = Math.min(held(), TOTAL - 31);
+  const window = new Map(lists() ? Array.from({ length: 31 }, (_, i) => [from + i, row(from + i)] as const) : []);
   const focused = rows.find(row => row.focused)!;
   const home = page() === "home";
   return {
@@ -109,6 +115,8 @@ const read = computed((): Guide => {
     wheelRows: hidden ? undefined : (steps: number) => offer("rows " + steps, () => move(steps))?.(),
     rowsUp: at > 0 ? offer("page -1", () => move(-PAGE)) : undefined,
     rowsDown: at < TOTAL - 1 ? offer("page 1", () => move(PAGE)) : undefined,
+    ...(lists() ? { list: { count: TOTAL, focus: at, show: (from: number) => { note("show " + from); held.set(from); },
+      at: (id: number) => rows.find((r) => r.rowKey === "k" + id) ?? window.get(id) } } : null),
     earlier: offer("time -30", () => cursor.set(now - 30)),
     later: offer("time 30", () => cursor.set(now + 30)),
   };
@@ -124,6 +132,34 @@ const films = (): Browse => ({
   heroTitle: "Quince", heroMetadata: "Film", status: "", searchVisible: false, loading: false, empty: false, emptyText: "",
   emptyAction: control(""), retry: control(""), loadMore: control(""), nextPage: () => note("films next"),
 } as Browse);
+// The scrolling pages: titles arrive a window at a time, and the list grows.
+const LOADED = 100;
+const last = signal(170);
+const loaded = signal(LOADED), from = signal(0), title = signal(0), group = signal(1), choosing = signal(false);
+const NAMED = ["Quince", "Rhubarb and the Long Winter", "Saffron", "Tamarind", "Umbra", "Vetiver"];
+const across = () => Math.max(3, Math.min(10, Math.floor((windowSize().width - 44) / 196)));
+let newest: object | undefined;
+const walls = computed(() => {
+  const mine = {};
+  newest = mine;
+  const act = (name: string, run: () => void = () => {}) => () => { if (newest !== mine) return note("STALE " + name); note(name); run(); };
+  const start = from(), group_ = group(), at = title();
+  const card = (n: number) => ({ title: NAMED[n % 6] + " " + n, isSeries: false, focused: n === at && !choosing(), completed: n % 11 === 5,
+    positionSecs: n % 5 === 2 ? 1500 : 0, durationSecs: 6000, select: act("title " + n), note: n % 7 ? 2000 + n % 25 + "  ·  ★ 7." + n % 10 : "", poster: n % 9 === 4 ? 0 : n + 1 });
+  const window = Array.from({ length: Math.min(72, loaded() - start) }, (_, i) => card(start + i));
+  const groups = ["Continue watching", "All movies", ...Array.from({ length: 60 }, (_, n) => "Category " + n)];
+  return { ...films(), total: loaded(), hasMore: loaded() < last(), cards: window.slice(0, 6),
+    close: control("Close", act("close")),
+    tabs: [control("Live TV", act("live")), { ...control("Movies", act("movies"), { selected: true }), id: "movies" }, { ...control("Shows", act("shows")), id: "shows" }],
+    tools: [control("Search", act("search")), control("Recently added", act("sort"))], source: control("All playlists", act("source")),
+    category: control(groups[group_], act("categories", () => choosing.set(true)), { focused: choosing() }),
+    grid: { count: loaded(), columns: across(), focus: at, at: (place: number) => window[place - start],
+      show: (first: number) => { note("titles " + first); from.set(first); if (first + 72 >= loaded() && loaded() < last()) loaded.set(Math.min(last(), loaded() + LOADED)); },
+      poster: (_place: () => number, poster: () => number) => <View style={{ flex: 1, opacity: poster() ? 1 : 0,
+        backgroundImage: `linear-gradient(to bottom right, ${["#7A3E8E", "#B34747", "#2E6EA6", "#2F8F6B", "#B8742A", "#35508F"][poster() % 6]} 0%, #16141C 100%)` }} />,
+      categories: groups.map((label, n) => control(label, act("category " + n, () => { group.set(n); choosing.set(true); from.set(0); }), { selected: n === group_ })) },
+  };
+});
 const film = (): Detail => ({
   kind: "movies", page: "detail", theme, title: "Quince", metadata: "2021", plot: "A generated plot.", close: control("‹", () => note("close")),
   actions: [control("Play", () => note("play"), { focused: true })], status: "", statusKind: "", focusArea: "actions",
@@ -136,15 +172,32 @@ const library = (): Recordings => ({
   status: "", error: "", emptyMessage: "", requirements: "", focusedTitle: "", focusedStatus: "", actions: [],
 } as Recordings);
 
+// The lists Patina opens over the guide.
+const listing = signal(false), over = signal(false), opened = signal(false), lit = signal(3), keyed = signal(false), menuing = signal("");
+const entries = (): any[] => ["Favorites", "All channels", "Generated playlist", ...(opened() ? Array.from({ length: 40 }, (_, n) => "Generated group " + n) : []), "Second playlist"]
+  .map((name, n) => ({ name, selected: n === 1, expanded: name.includes("playlist") ? name[0] === "G" && opened() : undefined,
+    choose: () => { note("choose " + name); if (name === "Generated playlist") opened.set(!opened()); }, more: n ? () => note("more " + name) : undefined }));
+const groupList = computed(() => ({ title: "Groups", closeLabel: "Close", moreLabel: "More", overPlayer: over(), keys: keyed(), focused: lit(),
+  entries: entries(), close: () => { note("close groups"); listing.set(false); } }));
+const menuRow = (title: string, extra: object = {}) => ({ kind: "item", title, detail: "", focused: false, run: () => note("menu " + title), ...extra });
+const menuFor = () => ({ title: "Amber 20", back: () => { note("menu back"); menuing.set(""); }, rows: menuing() === "long"
+  ? Array.from({ length: 40 }, (_, n) => menuRow("Choice " + n, { focused: n === 30 }))
+  : [menuRow("Remove from favorites", { focused: menuing() === "keys" }), menuRow("Record", { detail: "Late Bulletin 8 · 19:00–19:30" }), menuRow("Reorder channel"),
+    { kind: "heading", title: "Shown in", detail: "", focused: false }, menuRow("Generated channels", { checked: true }), menuRow("Second group", { checked: false }),
+    menuRow("Multiview", { run: undefined, detail: "Your playlist allows one stream" })] });
+
 const SCENES: Record<string, () => void> = {
   home: () => page.set("home"), guide: () => page.set("guide"), movies: () => page.set("movies"), movie: () => page.set("movie"),
+  posters: () => page.set("posters"), few: () => { loaded.set(40); last.set(58); }, titleDown: () => title.set(title() + across()), browse: () => choosing.set(false),
   recordings: () => page.set("recordings"), idle: () => playing.set(false), full: () => corner.set(false),
   first: () => focus.set(0), last: () => focus.set(TOTAL - 1), paint: () => paint.set(paint() + 1),
   keys: () => keys.set(true), down: () => { keys.set(true); focus.set(focus() + 1); }, pointer: () => keys.set(false),
   twelve: () => focus.set(12), back: () => focus.set(focus() - PAGE), ahead: () => focus.set(focus() + PAGE),
   cover: () => covered.set(!covered()), late: () => { late = true; },
-  near: () => cursor.set(19 * 60 + 29),
-  rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()),
+  groups: () => listing.set(true), overPlayer: () => over.set(true), expand: () => opened.set(true), lit: () => { keyed.set(true); lit.set(30); },
+  menu: () => menuing.set("yes"), menuKeys: () => menuing.set("keys"), menuLong: () => menuing.set("long"),
+  near: () => cursor.set(19 * 60 + 29), ahead30: () => cursor.set(19 * 60 + 40), behind30: () => cursor.set(18 * 60 + 40),
+  rail: () => rail.set(1), railDown: () => rail.set(rail() + 1), railUp: () => rail.set(0), hub: () => hub.set(!hub()), list: () => lists.set(!lists()),
 };
 // Android can press a row again at the end of a pan, with no new touch. The
 // test driver's press starts a touch, so "late" hides the next one's start.
@@ -159,7 +212,7 @@ const hubRail = () => <View testID="hub-rail" style={{ width: 76, height: 520 }}
 </View>;
 
 function Live() {
-  const surface = computed(() => page() === "movies" || page() === "movie" || page() === "recordings" ? page() : "guide");
+  const surface = computed(() => page() === "movies" || page() === "posters" || page() === "movie" || page() === "recordings" ? page() : "guide");
   return <View style={{ flex: 1, backgroundColor: "#141C21" }}>
     {() => { const r = previewRect(); return playing() ? <View testID="video" style={{ position: "absolute", left: r.x, top: r.y,
       width: r.width, height: r.height, backgroundImage: "linear-gradient(to bottom right, #1F7A3A 0%, #E0B021 100%)",
@@ -169,11 +222,16 @@ function Live() {
       <Each of={[surface()]}>{(item) => {
         const name = item();
         return name === "guide" ? Plugin.mountedGuide(read)
+          : name === "posters" ? Plugin.mountedViews.movies!(walls)
           : name === "movies" ? Plugin.views.movies(films())
           : name === "movie" ? Plugin.views.movies(film()) : Plugin.views.recordings(library());
       }}</Each>
     </View>
     {() => hub() ? hubRail() : null}
+    {() => listing() ? <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>{Plugin.popups.groups(groupList)}</View> : null}
+    {() => menuing() ? <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#00000080" }}>
+      <View testID="menu-panel" style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 420, maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 16 }}>
+        {Plugin.popups.menu(menuFor() as any)}</View></View> : null}
     <View style={{ position: "absolute", top: 0, left: 0, height: 2, flexDirection: "row" }}>
       {Object.keys(SCENES).map(name => <View testID={"set-" + name} onPress={SCENES[name]} style={{ width: 2, height: 2 }} />)}
     </View>
